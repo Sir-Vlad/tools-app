@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { ShortcutInfo } from '@/store/shortcutStore';
 import { CircleAlert, Keyboard, Pencil, Power, TriangleAlert } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import ShortcutDialog from '@/components/shortcut/ShortcutDialog.vue';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
@@ -23,14 +24,20 @@ function edit(action: ShortcutInfo) {
   dialogOpen.value = true;
 }
 
-/** x11: formato del plugin; portal: descrizione del desktop, per esempio "Meta+Shift+C" */
-function labels(action: ShortcutInfo): string[] {
-  if (!action.trigger) return ['Non assegnata'];
-  return shortcuts.backend === 'x11' ? shortcutLabels(action.trigger) : action.trigger.split('+');
+async function save(keys: string) {
+  const action = editing.value;
+  if (!action) throw new Error('Nessuna scorciatoia in modifica');
+  await shortcuts.setShortcut(action.name, keys);
 }
 
-// Aspetto delle card di PowerToys, applicato agli Item di shadcn
-const card = 'min-h-[68px] bg-card hover:bg-card-hover';
+/** x11: formato del plugin; portal: descrizione del desktop, per esempio "Meta+Shift+C" */
+const labels = computed(() => {
+  const toLabels = (trigger: string) => {
+    if (!trigger) return ['Non assegnata'];
+    return shortcuts.backend === 'x11' ? shortcutLabels(trigger) : trigger.split('+');
+  };
+  return new Map(shortcuts.actions.map(a => [a.name, toLabels(a.trigger)]));
+});
 </script>
 
 <template>
@@ -38,15 +45,15 @@ const card = 'min-h-[68px] bg-card hover:bg-card-hover';
     Avvio
   </h2>
   <ItemGroup class="gap-1">
-    <Item variant="outline" :class="card">
+    <Item variant="card">
       <ItemMedia>
-        <Power class="size-5" />
+        <Power />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle class="font-normal">
+        <ItemTitle>
           Avvia all'accesso
         </ItemTitle>
-        <ItemDescription class="text-xs">
+        <ItemDescription>
           Avvia Tools quando entri nella sessione
         </ItemDescription>
       </ItemContent>
@@ -71,8 +78,8 @@ const card = 'min-h-[68px] bg-card hover:bg-card-hover';
     Scorciatoie
   </h2>
   <ItemGroup class="gap-1">
-    <Alert v-if="!shortcuts.isLoading && shortcuts.backend === 'none'" class="bg-[#433519]">
-      <TriangleAlert class="text-warning" />
+    <Alert v-if="!shortcuts.isLoading && shortcuts.backend === 'none'" variant="warning">
+      <TriangleAlert />
       <AlertTitle>Scorciatoie non disponibili</AlertTitle>
       <AlertDescription>
         Le scorciatoie globali funzionano su X11 e su Wayland; questa sessione non è nessuna delle due.
@@ -84,44 +91,38 @@ const card = 'min-h-[68px] bg-card hover:bg-card-hover';
       <AlertDescription>{{ shortcuts.error }}</AlertDescription>
     </Alert>
 
-    <Item
-      v-if="!shortcuts.isLoading && shortcuts.actions.length === 0"
-      variant="outline"
-      :class="card"
-    >
-      <ItemMedia>
-        <Keyboard class="size-5" />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle class="font-normal">
-          Nessuna scorciatoia
-        </ItemTitle>
-        <ItemDescription class="text-xs">
+    <Empty v-if="!shortcuts.isLoading && shortcuts.actions.length === 0" class="border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Keyboard />
+        </EmptyMedia>
+        <EmptyTitle>Nessuna scorciatoia</EmptyTitle>
+        <EmptyDescription>
           Le scorciatoie compariranno qui quando saranno aggiunte le personalizzazioni.
-        </ItemDescription>
-      </ItemContent>
-    </Item>
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
 
     <Item
       v-for="action in shortcuts.actions"
       :key="action.name"
-      variant="outline"
-      :class="card"
+      variant="card"
     >
       <ItemMedia>
-        <Keyboard class="size-5" />
+        <Keyboard />
       </ItemMedia>
       <ItemContent>
-        <ItemTitle class="font-normal">
+        <ItemTitle>
           {{ action.name }}
         </ItemTitle>
       </ItemContent>
       <ItemActions>
         <KbdGroup>
           <Kbd
-            v-for="label in labels(action)"
+            v-for="label in labels.get(action.name)"
             :key="label"
-            class="h-6 min-w-8 rounded-md bg-primary px-2 font-semibold text-primary-foreground"
+            variant="accent"
+            size="md"
           >
             {{ label }}
           </Kbd>
@@ -143,8 +144,8 @@ const card = 'min-h-[68px] bg-card hover:bg-card-hover';
     v-if="editing"
     v-model:open="dialogOpen"
     :name="editing.name"
-    :current="labels(editing)"
+    :current="labels.get(editing.name) ?? []"
     :needs-confirmation="shortcuts.backend === 'portal'"
-    :save="keys => shortcuts.setShortcut(editing!.name, keys)"
+    :save="save"
   />
 </template>

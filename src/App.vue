@@ -48,9 +48,10 @@ const current = computed(() => pages.find(p => p.id === currentId.value) ?? page
             <SidebarMenu>
               <SidebarMenuItem v-for="page in pages" :key="page.id">
                 <SidebarMenuButton
+                  variant="pill"
+                  size="nav"
                   :is-active="page.id === currentId"
                   :tooltip="page.label"
-                  class="relative h-9 gap-4 px-4 font-normal data-[active=true]:font-normal data-[active=true]:before:absolute data-[active=true]:before:top-1/2 data-[active=true]:before:left-0 data-[active=true]:before:h-4 data-[active=true]:before:w-[3px] data-[active=true]:before:-translate-y-1/2 data-[active=true]:before:rounded-full data-[active=true]:before:bg-sidebar-primary"
                   @click="currentId = page.id"
                 >
                   <component :is="page.icon" />
@@ -63,7 +64,7 @@ const current = computed(() => pages.find(p => p.id === currentId.value) ?? page
       </SidebarContent>
     </Sidebar>
 
-    <SidebarInset class="min-h-0 overflow-hidden rounded-tl-lg border-t border-l border-white/5 bg-[#272727]">
+    <SidebarInset class="min-h-0 overflow-hidden rounded-tl-lg border-t border-l border-content-border bg-content">
       <div class="overflow-y-auto px-10 pt-8 pb-10">
         <div class="mx-auto max-w-[1000px]">
           <h1 class="text-[28px] font-semibold">

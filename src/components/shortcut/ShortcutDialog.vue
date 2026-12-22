@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
+import { Spinner } from '@/components/ui/spinner';
 import { captureShortcut } from '@/lib/shortcut';
 
 const props = defineProps<{
@@ -73,7 +74,7 @@ async function submit() {
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent class="bg-popover border-white/10" :show-close-button="false">
+    <DialogContent :show-close-button="false">
       <DialogHeader>
         <DialogTitle class="text-xl">
           Attiva scorciatoia
@@ -88,7 +89,8 @@ async function submit() {
           <Kbd
             v-for="label in labels"
             :key="label"
-            class="h-12 min-w-14 rounded-md bg-primary px-4 text-lg font-semibold text-primary-foreground"
+            variant="accent"
+            size="lg"
           >
             {{ label }}
           </Kbd>
@@ -109,6 +111,7 @@ async function submit() {
 
       <DialogFooter>
         <Button class="min-w-28" :disabled="!canSave" @click="submit">
+          <Spinner v-if="saving" aria-label="Salvataggio in corso" />
           {{ saving && needsConfirmation ? 'In attesa di conferma…' : 'Salva' }}
         </Button>
         <Button variant="secondary" class="min-w-28" @click="open = false">

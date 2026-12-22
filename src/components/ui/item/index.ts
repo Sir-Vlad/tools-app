@@ -20,6 +20,8 @@ export const itemVariants = cva(
         default: 'bg-transparent',
         outline: 'border-border',
         muted: 'bg-muted/50',
+        // card delle impostazioni di PowerToys
+        card: 'min-h-[68px] border-border bg-card hover:bg-card-hover',
       },
       size: {
         default: 'p-4 gap-4 ',
@@ -38,7 +40,7 @@ export const itemMediaVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-transparent',
+        default: 'bg-transparent [&_svg:not([class*=\'size-\'])]:size-5',
         icon: 'size-8 border rounded-sm bg-muted [&_svg:not([class*=\'size-\'])]:size-4',
         image:
           'size-10 rounded-sm overflow-hidden [&_img]:size-full [&_img]:object-cover',
