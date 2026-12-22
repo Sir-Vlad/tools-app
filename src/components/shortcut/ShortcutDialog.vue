@@ -7,12 +7,14 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
-import { captureShortcut, shortcutLabels } from '@/lib/shortcut';
+import { captureShortcut } from '@/lib/shortcut';
 
 const props = defineProps<{
   name: string;
-  /** combinazione attuale */
-  keys: string;
+  /** combinazione attuale, già pronta da mostrare */
+  current: string[];
+  /** il desktop chiederà conferma dopo il salvataggio (portale) */
+  needsConfirmation?: boolean;
   save: (keys: string) => Promise<void>;
 }>();
 
@@ -22,8 +24,8 @@ const captured = ref<CapturedShortcut | null>(null);
 const error = ref<string | null>(null);
 const saving = ref(false);
 
-const labels = computed(() => captured.value?.labels ?? shortcutLabels(props.keys));
-const canSave = computed(() => !!captured.value?.keys && captured.value.keys !== props.keys && !saving.value);
+const labels = computed(() => captured.value?.labels ?? props.current);
+const canSave = computed(() => !!captured.value?.keys && !saving.value);
 
 watch(open, (value) => {
   if (value) {
@@ -95,6 +97,9 @@ async function submit() {
 
       <p class="text-xs text-muted-foreground">
         Serve almeno un modificatore (Meta, Ctrl, Alt o Shift) e un tasto.
+        <template v-if="needsConfirmation">
+          Dopo il salvataggio il sistema ti chiederà di confermarla.
+        </template>
       </p>
       <Alert v-if="error" variant="destructive">
         <CircleAlert />
@@ -104,7 +109,7 @@ async function submit() {
 
       <DialogFooter>
         <Button class="min-w-28" :disabled="!canSave" @click="submit">
-          Salva
+          {{ saving && needsConfirmation ? 'In attesa di conferma…' : 'Salva' }}
         </Button>
         <Button variant="secondary" class="min-w-28" @click="open = false">
           Annulla

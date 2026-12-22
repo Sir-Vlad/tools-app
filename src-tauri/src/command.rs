@@ -1,77 +1,45 @@
 use serde::Serialize;
 use tauri::AppHandle;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
-use crate::session;
-use crate::shortcut::{
-    ACTIONS,
-    config::{bind, keys_for, load, save},
-};
+use crate::shortcut::{self, ACTIONS, Backend};
 
 #[derive(Serialize)]
 pub struct ShortcutInfo {
     name: &'static str,
-    keys: String,
+    /// X11: formato del plugin ("shift+super+KeyC");
+    /// portale: descrizione del desktop ("Meta+Shift+C"), vuota se non assegnata
+    trigger: String,
 }
 
 #[derive(Serialize)]
 pub struct ShortcutList {
-    /// false dove il plugin non può registrare scorciatoie (fuori da X11)
-    available: bool,
+    backend: Backend,
     actions: Vec<ShortcutInfo>,
 }
 
 #[tauri::command]
 pub fn list_shortcuts(app: AppHandle) -> ShortcutList {
-    let map = load(&app);
+    let mut triggers = shortcut::triggers(&app);
     ShortcutList {
-        available: session::detect() == session::Session::X11,
+        backend: shortcut::backend(),
         actions: ACTIONS
             .iter()
             .map(|a| ShortcutInfo {
                 name: a.name,
-                keys: keys_for(&map, a).into_string(),
+                trigger: triggers.remove(a.name).unwrap_or_default(),
             })
             .collect(),
     }
 }
 
+/// Imposta la combinazione scelta nell'app. Con il portale il desktop chiede
+/// conferma, e il comando ritorna quando l'utente ha risposto.
 #[tauri::command]
 pub async fn set_shortcut(app: AppHandle, name: String, keys: String) -> Result<(), String> {
-    if session::detect() != session::Session::X11 {
-        return Err("Scorciatoie globali non disponibili in questa sessione".into());
+    match shortcut::backend() {
+        Backend::X11 => shortcut::x11::set(&app, &name, &keys),
+        #[cfg(target_os = "linux")]
+        Backend::Portal => shortcut::portal::set(&app, &name, &keys).await,
+        _ => Err("Scorciatoie globali non disponibili in questa sessione".into()),
     }
-    let action = ACTIONS
-        .iter()
-        .find(|a| a.name == name)
-        .ok_or("Azione sconosciuta")?;
-    let new: Shortcut = keys.parse().map_err(|_| "Combinazione non valida")?;
-    let mut map = load(&app);
-    let old = keys_for(&map, action);
-
-    if new == old {
-        return Ok(());
-    }
-    if ACTIONS
-        .iter()
-        .any(|a| a.name != action.name && keys_for(&map, a) == new)
-    {
-        return Err("Combinazione già usata".into());
-    }
-
-    let _ = app.global_shortcut().unregister(old);
-    if let Err(e) = bind(&app, action, new) {
-        let _ = bind(&app, action, old);
-        return Err(e);
-    }
-
-    map.insert(name, new.into_string());
-    if let Err(e) = save(&app, &map) {
-        // non salvata: torna alla combinazione precedente
-        let _ = app.global_shortcut().unregister(new);
-        let _ = bind(&app, action, old);
-        return Err(e);
-    }
-
-    Ok(())
 }

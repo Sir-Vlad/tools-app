@@ -23,6 +23,12 @@ function edit(action: ShortcutInfo) {
   dialogOpen.value = true;
 }
 
+/** x11: formato del plugin; portal: descrizione del desktop, per esempio "Meta+Shift+C" */
+function labels(action: ShortcutInfo): string[] {
+  if (!action.trigger) return ['Non assegnata'];
+  return shortcuts.backend === 'x11' ? shortcutLabels(action.trigger) : action.trigger.split('+');
+}
+
 // Aspetto delle card di PowerToys, applicato agli Item di shadcn
 const card = 'min-h-[68px] bg-card hover:bg-card-hover';
 </script>
@@ -65,11 +71,11 @@ const card = 'min-h-[68px] bg-card hover:bg-card-hover';
     Scorciatoie
   </h2>
   <ItemGroup class="gap-1">
-    <Alert v-if="!shortcuts.available" class="bg-[#433519]">
+    <Alert v-if="!shortcuts.isLoading && shortcuts.backend === 'none'" class="bg-[#433519]">
       <TriangleAlert class="text-warning" />
       <AlertTitle>Scorciatoie non disponibili</AlertTitle>
       <AlertDescription>
-        In questa sessione le scorciatoie globali non funzionano: oggi sono supportate solo su X11.
+        Le scorciatoie globali funzionano su X11 e su Wayland; questa sessione non è nessuna delle due.
       </AlertDescription>
     </Alert>
     <Alert v-if="shortcuts.error" variant="destructive">
@@ -113,7 +119,7 @@ const card = 'min-h-[68px] bg-card hover:bg-card-hover';
       <ItemActions>
         <KbdGroup>
           <Kbd
-            v-for="label in shortcutLabels(action.keys)"
+            v-for="label in labels(action)"
             :key="label"
             class="h-6 min-w-8 rounded-md bg-primary px-2 font-semibold text-primary-foreground"
           >
@@ -123,7 +129,7 @@ const card = 'min-h-[68px] bg-card hover:bg-card-hover';
         <Button
           variant="ghost"
           size="icon-sm"
-          :disabled="!shortcuts.available"
+          :disabled="shortcuts.backend === 'none'"
           :aria-label="`Modifica scorciatoia ${action.name}`"
           @click="edit(action)"
         >
@@ -137,7 +143,8 @@ const card = 'min-h-[68px] bg-card hover:bg-card-hover';
     v-if="editing"
     v-model:open="dialogOpen"
     :name="editing.name"
-    :keys="editing.keys"
+    :current="labels(editing)"
+    :needs-confirmation="shortcuts.backend === 'portal'"
     :save="keys => shortcuts.setShortcut(editing!.name, keys)"
   />
 </template>

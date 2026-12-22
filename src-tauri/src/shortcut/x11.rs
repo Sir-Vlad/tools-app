@@ -1,0 +1,107 @@
+//! Scorciatoie su X11 con il plugin global-shortcut (XGrabKey).
+//! Le combinazioni scelte dall'utente si salvano in `shortcuts.json`.
+
+use std::collections::HashMap;
+use std::fs;
+
+use tauri::AppHandle;
+use tauri::Manager;
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
+use tauri_plugin_global_shortcut::Shortcut;
+use tauri_plugin_global_shortcut::ShortcutState;
+
+use crate::shortcut::{ACTIONS, Action, execute, find};
+
+const NAME_FILE_SHORTCUT: &str = "shortcuts.json";
+
+/// Combinazioni scelte dall'utente: nome dell'azione -> tasti
+type ShortcutMap = HashMap<String, String>;
+
+fn load(app: &AppHandle) -> ShortcutMap {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .and_then(|dir| fs::read_to_string(dir.join(NAME_FILE_SHORTCUT)).ok())
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default()
+}
+
+fn save(app: &AppHandle, map: &ShortcutMap) -> Result<(), String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
+    // scrittura atomica: un'interruzione non lascia il file a metà
+    let tmp = dir.join(format!("{NAME_FILE_SHORTCUT}.tmp"));
+    fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, dir.join(NAME_FILE_SHORTCUT)).map_err(|e| e.to_string())
+}
+
+/// Scelta dell'utente, altrimenti il predefinito
+fn keys_for(map: &ShortcutMap, action: &Action) -> Shortcut {
+    map.get(action.name)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| action.keys.shortcut())
+}
+
+fn bind(app: &AppHandle, action: &'static Action, keys: Shortcut) -> Result<(), String> {
+    app.global_shortcut()
+        .on_shortcut(keys, move |app, _, event| {
+            if event.state == ShortcutState::Pressed {
+                execute(app, action);
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+/// Registra tutte le azioni con le combinazioni salvate
+pub fn register(app: &AppHandle) {
+    let map = load(app);
+    for action in ACTIONS {
+        if let Err(e) = bind(app, action, keys_for(&map, action)) {
+            eprintln!("impossibile registrare {}: {e}", action.name);
+        }
+    }
+}
+
+/// Combinazione attuale di ogni azione, nel formato del plugin
+pub fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
+    let map = load(app);
+    ACTIONS
+        .iter()
+        .map(|a| (a.name, keys_for(&map, a).into_string()))
+        .collect()
+}
+
+/// Cambia la combinazione di un'azione e la salva.
+/// Se la registrazione o il salvataggio falliscono torna alla precedente.
+pub fn set(app: &AppHandle, name: &str, keys: &str) -> Result<(), String> {
+    let action = find(name)?;
+    let new: Shortcut = keys.parse().map_err(|_| "Combinazione non valida")?;
+    let mut map = load(app);
+    let old = keys_for(&map, action);
+
+    if new == old {
+        return Ok(());
+    }
+    if ACTIONS
+        .iter()
+        .any(|a| a.name != action.name && keys_for(&map, a) == new)
+    {
+        return Err("Combinazione già usata".into());
+    }
+
+    let _ = app.global_shortcut().unregister(old);
+    if let Err(e) = bind(app, action, new) {
+        let _ = bind(app, action, old);
+        return Err(e);
+    }
+
+    map.insert(action.name.into(), new.into_string());
+    if let Err(e) = save(app, &map) {
+        let _ = app.global_shortcut().unregister(new);
+        let _ = bind(app, action, old);
+        return Err(e);
+    }
+
+    Ok(())
+}

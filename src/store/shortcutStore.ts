@@ -1,20 +1,24 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+/** x11: plugin global-shortcut; portal: portale GlobalShortcuts (Wayland) */
+export type ShortcutBackend = 'x11' | 'portal' | 'none';
 
 export interface ShortcutInfo {
   name: string;
-  /** formato del plugin: "shift+super+KeyC" */
-  keys: string;
+  /** x11: "shift+super+KeyC"; portal: descrizione del desktop, vuota se non assegnata */
+  trigger: string;
 }
 
 interface ShortcutList {
-  available: boolean;
+  backend: ShortcutBackend;
   actions: ShortcutInfo[];
 }
 
 export const useShortcuts = defineStore('shortcuts', () => {
-  const available = ref<boolean>(true);
+  const backend = ref<ShortcutBackend>('none');
   const actions = ref<ShortcutInfo[]>([]);
   const isLoading = ref<boolean>(false);
   const error = ref<string | null>(null);
@@ -25,7 +29,7 @@ export const useShortcuts = defineStore('shortcuts', () => {
 
     try {
       const list = await invoke<ShortcutList>('list_shortcuts');
-      available.value = list.available;
+      backend.value = list.backend;
       actions.value = list.actions;
     }
     catch (err) {
@@ -37,16 +41,21 @@ export const useShortcuts = defineStore('shortcuts', () => {
     }
   }
 
-  /** Lancia l'errore del backend, che il chiamante mostra */
+  /**
+   * Con il portale il desktop chiede conferma: ritorna quando l'utente ha risposto.
+   * Lancia l'errore del backend, che il chiamante mostra.
+   */
   async function setShortcut(name: string, keys: string) {
     await invoke('set_shortcut', { name, keys });
     await fetchShortcuts();
   }
 
+  // il portale si apre in background e il desktop può cambiare i tasti in ogni momento
+  listen('shortcuts-changed', fetchShortcuts);
   fetchShortcuts();
 
   return {
-    available,
+    backend,
     actions,
     isLoading,
     error,
