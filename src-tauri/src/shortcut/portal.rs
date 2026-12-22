@@ -68,6 +68,23 @@ fn requested(skip: Option<&str>, choice: Option<(&str, &str)>) -> Vec<NewShortcu
         .collect()
 }
 
+/// Il portale legge le applicazioni da una cache che si aggiorna in modo
+/// asincrono: subito dopo aver scritto il file desktop può non vederlo ancora
+/// (succede al primo avvio dopo il login). Si riprova per qualche secondo.
+async fn register(id: AppID) -> Result<(), ashpd::Error> {
+    const ATTEMPTS: u32 = 10;
+    let mut attempt = 1;
+    loop {
+        match register_host_app(id.clone()).await {
+            Err(e) if attempt < ATTEMPTS && e.to_string().contains("App info not found") => {
+                tokio::time::sleep(std::time::Duration::from_millis(300 * u64::from(attempt))).await;
+                attempt += 1;
+            }
+            result => return result,
+        }
+    }
+}
+
 /// Apre la sessione in background: il desktop può chiedere conferma all'utente
 pub fn start(app: &AppHandle) {
     let app = app.clone();
@@ -94,7 +111,7 @@ async fn run(app: &AppHandle) -> Result<(), ashpd::Error> {
     if let Err(e) = desktop_entry::install(app) {
         eprintln!("file desktop per il portale: {e}");
     }
-    register_host_app(id).await?;
+    register(id).await?;
 
     let proxy = GlobalShortcuts::new().await?;
     let session = proxy.create_session(Default::default()).await?;
@@ -265,6 +282,25 @@ mod tests {
         assert_eq!(
             xdg_trigger(&Keys::ctrl_alt(Code::PageDown)).as_deref(),
             Some("CTRL+ALT+Page_Down")
+        );
+    }
+
+    /// L'identifier deve valere sia come bundle identifier di Tauri (niente `_`)
+    /// sia come id applicazione del portale (il `-` solo nell'ultimo segmento)
+    #[test]
+    fn identifier_valid_for_bundle_and_portal() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let identifier = conf["identifier"].as_str().unwrap();
+        assert!(
+            identifier
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.'),
+            "bundle identifier non valido per Tauri: {identifier}"
+        );
+        assert!(
+            identifier.parse::<AppID>().is_ok(),
+            "id applicazione non valido per il portale: {identifier}"
         );
     }
 

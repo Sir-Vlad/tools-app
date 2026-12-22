@@ -1,22 +1,25 @@
 pub mod command;
 pub mod session;
 pub mod shortcut;
+mod tray;
 
 use command::{list_shortcuts, set_shortcut};
-use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    drop_inherited_appimage_env();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            tray::show(app);
         }))
         .plugin(shortcut::build_shortcut())
-        .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .args([tray::AUTOSTART_ARG])
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
@@ -24,10 +27,22 @@ pub fn run() {
             set_shortcut
         ])
         .setup(|app| {
+            tray::create(app.handle())?;
+            // la finestra parte nascosta: all'avvio con il sistema resta la sola icona
+            if !std::env::args().any(|a| a == tray::AUTOSTART_ARG) {
+                tray::show(app.handle());
+            }
             shortcut::register(app.handle());
             #[cfg(unix)]
             exit_on_signals(app.handle());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // la X nasconde la finestra: l'app resta attiva nell'icona
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -59,4 +74,51 @@ fn exit_on_signals(app: &tauri::AppHandle) {
         }
         app.exit(0);
     });
+}
+
+/// `APPIMAGE` e `APPDIR` le imposta il runtime AppImage per il programma che
+/// contiene, ma passano anche ai processi che lancia. Se l'app è stata avviata
+/// da un altro AppImage (per esempio un launcher) le eredita, e Tauri e il
+/// plugin di autostart la scambiano per quell'AppImage. Si tolgono quando
+/// l'eseguibile non è dentro `APPDIR`.
+#[cfg(target_os = "linux")]
+fn drop_inherited_appimage_env() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let appdir = std::env::var_os("APPDIR").map(std::path::PathBuf::from);
+    if std::env::var_os("APPIMAGE").is_some() || appdir.is_some() {
+        if inside_appdir(&exe, appdir.as_deref()) {
+            return;
+        }
+        // SAFETY: chiamato all'inizio di `run`, prima che Tauri crei altri thread
+        unsafe {
+            std::env::remove_var("APPIMAGE");
+            std::env::remove_var("APPDIR");
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn inside_appdir(exe: &std::path::Path, appdir: Option<&std::path::Path>) -> bool {
+    appdir.is_some_and(|dir| exe.starts_with(dir))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::inside_appdir;
+    use std::path::Path;
+
+    #[test]
+    fn own_appimage_keeps_env() {
+        let dir = Path::new("/tmp/.mount_tools-abc");
+        assert!(inside_appdir(&dir.join("usr/bin/tools-app"), Some(dir)));
+    }
+
+    #[test]
+    fn inherited_env_is_dropped() {
+        let vicinae = Path::new("/tmp/.mount_Vicinae123");
+        assert!(!inside_appdir(Path::new("/usr/bin/tools-app"), Some(vicinae)));
+        assert!(!inside_appdir(Path::new("/usr/bin/tools-app"), None));
+    }
 }
