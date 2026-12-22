@@ -1,12 +1,12 @@
 //! Scorciatoie globali, attive solo mentre l'app è in esecuzione.
-//! Il metodo dipende dalla sessione: plugin global-shortcut su X11,
-//! portale GlobalShortcuts su Wayland.
+//! Il metodo dipende dalla sessione: plugin `global-shortcut` su X11,
+//! portale `GlobalShortcuts` su Wayland.
 
 #[cfg(target_os = "linux")]
 mod desktop_entry;
 #[cfg(target_os = "linux")]
-pub mod portal;
-pub mod x11;
+pub(crate) mod portal;
+pub(crate) mod x11;
 
 use std::collections::HashMap;
 
@@ -15,17 +15,18 @@ use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 
+use crate::error::{Error, Result};
 use crate::session::{self, Session};
 
 /// Evento per il frontend: le combinazioni sono cambiate
-pub const CHANGED_EVENT: &str = "shortcuts-changed";
+pub(crate) const CHANGED_EVENT: &str = "shortcuts-changed";
 
-pub fn build_shortcut<R: Runtime>() -> TauriPlugin<R> {
+pub(crate) fn build_shortcut<R: Runtime>() -> TauriPlugin<R> {
     tauri_plugin_global_shortcut::Builder::<R>::new().build()
 }
 
 #[derive(Debug)]
-pub struct Keys {
+pub(crate) struct Keys {
     pub mods: Modifiers,
     pub code: Code,
 }
@@ -38,27 +39,20 @@ impl Keys {
         }
     }
 
-    pub const fn super_shift(code: Code) -> Self {
-        Self {
-            mods: Modifiers::SUPER.union(Modifiers::SHIFT),
-            code,
-        }
-    }
-
     pub fn shortcut(&self) -> Shortcut {
         Shortcut::new(Some(self.mods), self.code)
     }
 }
 
 #[derive(Debug)]
-pub struct Action {
+pub(crate) struct Action {
     /// Identificatore stabile: chiave in shortcuts.json e id nel portale
     pub name: &'static str,
     pub keys: Keys,
-    pub run: fn(&AppHandle) -> Result<(), String>,
+    pub run: fn(&AppHandle) -> Result<()>,
 }
 
-pub const ACTIONS: &[Action] = &[
+pub(crate) const ACTIONS: &[Action] = &[
     // Azione di prova per verificare le scorciatoie: da togliere
     Action {
         name: "hello-world",
@@ -67,29 +61,29 @@ pub const ACTIONS: &[Action] = &[
     },
 ];
 
-fn hello_world(app: &AppHandle) -> Result<(), String> {
+fn hello_world(app: &AppHandle) -> Result<()> {
     use tauri_plugin_notification::NotificationExt;
 
     app.notification()
         .builder()
         .title("Tools")
         .body("Hello world")
-        .show()
-        .map_err(|e| e.to_string())
+        .show()?;
+    Ok(())
 }
 
-fn find(name: &str) -> Result<&'static Action, String> {
+fn find(name: &str) -> Result<&'static Action> {
     ACTIONS
         .iter()
         .find(|a| a.name == name)
-        .ok_or_else(|| "Azione sconosciuta".into())
+        .ok_or_else(|| Error::UnknownAction(name.into()))
 }
 
 fn execute(app: &AppHandle, action: &'static Action) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = (action.run)(&app) {
-            eprintln!("{}: {e}", action.name);
+            log::error!("{}: {e}", action.name);
         }
     });
 }
@@ -97,16 +91,16 @@ fn execute(app: &AppHandle, action: &'static Action) {
 /// Chi gestisce le scorciatoie in questa sessione
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Backend {
-    /// Plugin global-shortcut; i tasti si cambiano dall'app
+pub(crate) enum Backend {
+    /// Plugin `global-shortcut`; i tasti si cambiano dall'app
     X11,
-    /// Portale GlobalShortcuts; i tasti si cambiano dalla finestra del desktop
+    /// Portale `GlobalShortcuts`; i tasti si scelgono nell'app e il desktop chiede conferma
     Portal,
     /// Nessun metodo disponibile
     None,
 }
 
-pub fn backend() -> Backend {
+pub(crate) fn backend() -> Backend {
     match session::detect() {
         Session::X11 => Backend::X11,
         #[cfg(target_os = "linux")]
@@ -116,17 +110,17 @@ pub fn backend() -> Backend {
 }
 
 /// Registra le scorciatoie all'avvio dell'app
-pub fn register(app: &AppHandle) {
+pub(crate) fn register(app: &AppHandle) {
     match backend() {
         Backend::X11 => x11::register(app),
         #[cfg(target_os = "linux")]
         Backend::Portal => portal::start(app),
-        _ => eprintln!("scorciatoie globali non disponibili in questa sessione"),
+        _ => log::warn!("{}", Error::Unavailable),
     }
 }
 
 /// Annulla alla chiusura dell'app ciò che `register` ha lasciato sul sistema
-pub fn unregister(app: &AppHandle) {
+pub(crate) fn unregister(app: &AppHandle) {
     #[cfg(target_os = "linux")]
     if backend() == Backend::Portal {
         desktop_entry::remove(app);
@@ -136,7 +130,7 @@ pub fn unregister(app: &AppHandle) {
 }
 
 /// Combinazione attuale di ogni azione, nel formato del backend
-pub fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
+pub(crate) fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
     match backend() {
         Backend::X11 => x11::triggers(app),
         #[cfg(target_os = "linux")]

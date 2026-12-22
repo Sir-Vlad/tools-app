@@ -10,11 +10,13 @@ use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager};
 
+use crate::error::{Error, Result};
+
 /// Riga che distingue i file creati dall'app
 const MARKER: &str = "X-Tools-App-Generated=true";
 
-fn path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().data_dir().map_err(|e| e.to_string())?;
+fn path(app: &AppHandle) -> Result<PathBuf> {
+    let dir = app.path().data_dir()?;
     Ok(dir
         .join("applications")
         .join(format!("{}.desktop", app.config().identifier)))
@@ -25,29 +27,31 @@ fn is_ours(path: &Path) -> bool {
 }
 
 /// Scrive il file; lascia stare un file esistente non creato dall'app
-pub fn install(app: &AppHandle) -> Result<(), String> {
+pub(crate) fn install(app: &AppHandle) -> Result<()> {
     let path = path(app)?;
     if path.exists() && !is_ours(&path) {
-        return Err(format!("{} esiste già e non è dell'app: lo lascio com'è", path.display()));
+        return Err(Error::ForeignFile(path.display().to_string()));
     }
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = std::env::current_exe()?;
     let text = contents(&app.package_info().name, &exe.to_string_lossy());
 
-    let dir = path.parent().ok_or("percorso senza cartella")?;
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
     // scrittura atomica: il portale non deve mai leggere un file a metà
     let tmp = path.with_extension("desktop.tmp");
-    fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, &path)?;
+    Ok(())
 }
 
 /// Toglie il file, solo se l'ha creato l'app
-pub fn remove(app: &AppHandle) {
+pub(crate) fn remove(app: &AppHandle) {
     if let Ok(path) = path(app)
         && is_ours(&path)
         && let Err(e) = fs::remove_file(&path)
     {
-        eprintln!("impossibile togliere {}: {e}", path.display());
+        log::warn!("impossibile togliere {}: {e}", path.display());
     }
 }
 

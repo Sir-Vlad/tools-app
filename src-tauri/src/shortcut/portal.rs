@@ -1,4 +1,4 @@
-//! Scorciatoie su Wayland con il portale GlobalShortcuts di xdg-desktop-portal.
+//! Scorciatoie su Wayland con il portale `GlobalShortcuts` di xdg-desktop-portal.
 //!
 //! Le scorciatoie appartengono alla sessione del portale: esistono finché
 //! l'app è in esecuzione e spariscono quando la sua connessione D-Bus si chiude.
@@ -6,23 +6,38 @@
 //! desktop chiede conferma all'utente, ma solo per scorciatoie nuove. Per
 //! cambiare il tasto di un'azione la si scollega e la si ricollega con il
 //! tasto scelto nell'app (vedi `set`).
+//!
+//! Se la sessione si chiude (per esempio perché il servizio del portale si è
+//! riavviato) l'app la riapre da sola.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use ashpd::desktop::Session;
 use ashpd::desktop::global_shortcuts::{
     BindShortcutsOptions, GlobalShortcuts, NewShortcut, Shortcut,
 };
-use ashpd::{AppID, register_host_app};
+use ashpd::desktop::{CreateSessionOptions, Session};
+use ashpd::{AppID, register_host_app, zbus};
 use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut as HotKey};
 
+use crate::error::{Error, Result};
 use crate::shortcut::{ACTIONS, CHANGED_EVENT, Keys, desktop_entry, execute, find};
 
-/// Sessione aperta; registrata come stato dell'app quando è pronta
-pub struct Portal {
+/// Attesa tra un tentativo e l'altro di riaprire la sessione
+const RETRY_MIN: Duration = Duration::from_secs(1);
+const RETRY_MAX: Duration = Duration::from_secs(60);
+
+/// Un lock rimasto avvelenato da un panico non deve bloccare le scorciatoie:
+/// i dati protetti sono una semplice mappa, sempre coerente
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Sessione aperta con il portale
+struct Portal {
     proxy: GlobalShortcuts,
     session: Session<GlobalShortcuts>,
     /// id dell'azione -> combinazione descritta dal desktop
@@ -31,9 +46,25 @@ pub struct Portal {
     changing: tokio::sync::Mutex<()>,
 }
 
+/// Stato dell'app: la sessione attuale, assente finché non è pronta
+/// o mentre si riapre
+#[derive(Default)]
+struct Current(Mutex<Option<Arc<Portal>>>);
+
+fn current(app: &AppHandle) -> Option<Arc<Portal>> {
+    app.try_state::<Current>().and_then(|c| lock(&c.0).clone())
+}
+
+fn set_current(app: &AppHandle, portal: Option<Arc<Portal>>) {
+    if let Some(c) = app.try_state::<Current>() {
+        *lock(&c.0) = portal;
+    }
+    let _ = app.emit(CHANGED_EVENT, ());
+}
+
 impl Portal {
     fn update(&self, shortcuts: &[Shortcut]) {
-        *self.triggers.lock().unwrap() = shortcuts
+        *lock(&self.triggers) = shortcuts
             .iter()
             .map(|s| (s.id().into(), s.trigger_description().into()))
             .collect();
@@ -41,10 +72,15 @@ impl Portal {
 
     /// Collega esattamente queste scorciatoie: il portale toglie quelle
     /// omesse e chiede conferma per quelle nuove
-    async fn bind(&self, shortcuts: &[NewShortcut]) -> Result<(), ashpd::Error> {
+    async fn bind(&self, shortcuts: &[NewShortcut]) -> Result<()> {
         let bound = self
             .proxy
-            .bind_shortcuts(&self.session, shortcuts, None, BindShortcutsOptions::default())
+            .bind_shortcuts(
+                &self.session,
+                shortcuts,
+                None,
+                BindShortcutsOptions::default(),
+            )
             .await?
             .response()?;
         self.update(bound.shortcuts());
@@ -68,39 +104,52 @@ fn requested(skip: Option<&str>, choice: Option<(&str, &str)>) -> Vec<NewShortcu
         .collect()
 }
 
+/// Il portale non trova ancora il file desktop dell'app.
+/// Arriva come `org.freedesktop.portal.Error.Failed`, un errore generico:
+/// solo il testo distingue questo caso.
+fn is_app_info_missing(e: &ashpd::Error) -> bool {
+    matches!(
+        e,
+        ashpd::Error::Zbus(zbus::Error::MethodError(name, Some(detail), _))
+            if name.as_str() == "org.freedesktop.portal.Error.Failed"
+                && detail.contains("App info not found")
+    )
+}
+
 /// Il portale legge le applicazioni da una cache che si aggiorna in modo
 /// asincrono: subito dopo aver scritto il file desktop può non vederlo ancora
 /// (succede al primo avvio dopo il login). Si riprova per qualche secondo.
-async fn register(id: AppID) -> Result<(), ashpd::Error> {
+async fn register(id: &AppID) -> Result<()> {
     const ATTEMPTS: u32 = 10;
     let mut attempt = 1;
     loop {
         match register_host_app(id.clone()).await {
-            Err(e) if attempt < ATTEMPTS && e.to_string().contains("App info not found") => {
-                tokio::time::sleep(std::time::Duration::from_millis(300 * u64::from(attempt))).await;
+            Err(e) if attempt < ATTEMPTS && is_app_info_missing(&e) => {
+                tokio::time::sleep(Duration::from_millis(300 * u64::from(attempt))).await;
                 attempt += 1;
             }
-            result => return result,
+            result => return result.map_err(Error::from),
         }
     }
 }
 
-/// Apre la sessione in background: il desktop può chiedere conferma all'utente
-pub fn start(app: &AppHandle) {
+/// Apre la sessione in background e la riapre se si chiude
+pub(crate) fn start(app: &AppHandle) {
+    app.manage(Current::default());
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = run(&app).await {
-            eprintln!("portale GlobalShortcuts: {e}");
+        if let Err(e) = supervise(&app).await {
+            log::error!("portale GlobalShortcuts: {e}");
         }
     });
 }
 
-async fn run(app: &AppHandle) -> Result<(), ashpd::Error> {
+async fn supervise(app: &AppHandle) -> Result<()> {
     // senza registrazione il portale attribuirebbe le scorciatoie a chi ha
     // lanciato l'app (per esempio il terminale): meglio non partire
     let identifier = &app.config().identifier;
     let id = identifier.parse::<AppID>().inspect_err(|_| {
-        eprintln!(
+        log::error!(
             "identifier \"{identifier}\" non valido come id applicazione: \
              lettere, cifre e _ in ogni segmento, il - solo nell'ultimo"
         );
@@ -109,18 +158,43 @@ async fn run(app: &AppHandle) -> Result<(), ashpd::Error> {
     // e il portale lo accetta solo se esiste il file <id>.desktop.
     // Si scrive solo dopo aver controllato l'id, per non lasciare file inutili.
     if let Err(e) = desktop_entry::install(app) {
-        eprintln!("file desktop per il portale: {e}");
+        log::warn!("file desktop per il portale: {e}");
     }
-    register(id).await?;
+    register(&id).await?;
 
+    let mut delay = RETRY_MIN;
+    loop {
+        match run(app).await {
+            // la sessione era aperta: si riparte subito dal ritardo minimo
+            Ok(()) => {
+                log::warn!("portale GlobalShortcuts: sessione chiusa, la riapro");
+                delay = RETRY_MIN;
+            }
+            Err(e) => log::error!("portale GlobalShortcuts: {e}; nuovo tentativo tra {delay:?}"),
+        }
+        set_current(app, None);
+        tokio::time::sleep(delay).await;
+        delay = (delay * 2).min(RETRY_MAX);
+        // se il servizio del portale si è riavviato ha perso la registrazione;
+        // se no la rifiuta perché c'è già, e va bene così
+        if let Err(e) = register(&id).await {
+            log::debug!("nuova registrazione dell'app: {e}");
+        }
+    }
+}
+
+/// Una sessione, dall'apertura alla chiusura
+async fn run(app: &AppHandle) -> Result<()> {
     let proxy = GlobalShortcuts::new().await?;
-    let session = proxy.create_session(Default::default()).await?;
-    let portal = Portal {
+    let session = proxy
+        .create_session(CreateSessionOptions::default())
+        .await?;
+    let portal = Arc::new(Portal {
         triggers: Mutex::new(HashMap::new()),
         changing: tokio::sync::Mutex::new(()),
         proxy,
         session,
-    };
+    });
 
     // per le azioni già note il desktop tiene i tasti scelti in precedenza
     if !ACTIONS.is_empty() {
@@ -129,9 +203,9 @@ async fn run(app: &AppHandle) -> Result<(), ashpd::Error> {
 
     let mut activated = portal.proxy.receive_activated().await?;
     let mut changed = portal.proxy.receive_shortcuts_changed().await?;
+    let mut closed = portal.session.receive_closed().await?;
 
-    app.manage(portal);
-    let _ = app.emit(CHANGED_EVENT, ());
+    set_current(app, Some(Arc::clone(&portal)));
 
     loop {
         tokio::select! {
@@ -141,9 +215,10 @@ async fn run(app: &AppHandle) -> Result<(), ashpd::Error> {
                 }
             }
             Some(event) = changed.next() => {
-                app.state::<Portal>().update(event.shortcuts());
+                portal.update(event.shortcuts());
                 let _ = app.emit(CHANGED_EVENT, ());
             }
+            _ = closed.next() => break,
             else => break,
         }
     }
@@ -152,11 +227,8 @@ async fn run(app: &AppHandle) -> Result<(), ashpd::Error> {
 
 /// Combinazione attuale di ogni azione; vuota finché la sessione non è pronta
 /// o se l'utente non ne ha assegnata una
-pub fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
-    let current = app
-        .try_state::<Portal>()
-        .map(|p| p.triggers.lock().unwrap().clone())
-        .unwrap_or_default();
+pub(crate) fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
+    let current = current(app).map_or_else(HashMap::new, |p| lock(&p.triggers).clone());
     ACTIONS
         .iter()
         .map(|a| (a.name, current.get(a.name).cloned().unwrap_or_default()))
@@ -164,47 +236,44 @@ pub fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
 }
 
 /// Cambia il tasto di un'azione con quello scelto nell'app (formato del plugin,
-/// "shift+super+KeyC"). Il desktop mostra la richiesta di conferma; ritorna
+/// `shift+super+KeyC`). Il desktop mostra la richiesta di conferma; ritorna
 /// quando l'utente ha risposto.
-pub async fn set(app: &AppHandle, name: &str, keys: &str) -> Result<(), String> {
+pub(crate) async fn set(app: &AppHandle, name: &str, keys: &str) -> Result<()> {
     let action = find(name)?;
-    let hotkey: HotKey = keys.parse().map_err(|_| "Combinazione non valida")?;
+    let hotkey: HotKey = keys.parse().map_err(|_| Error::InvalidShortcut)?;
     let trigger = xdg_trigger(&Keys {
         mods: hotkey.mods,
         code: hotkey.key,
     })
-    .ok_or("Tasto non supportato dal portale")?;
+    .ok_or(Error::UnsupportedKey)?;
 
-    let portal = app
-        .try_state::<Portal>()
-        .ok_or("Il portale delle scorciatoie non è ancora pronto")?;
+    let portal = current(app).ok_or(Error::PortalNotReady)?;
     let _changing = portal.changing.lock().await;
 
     // il desktop chiede conferma solo per scorciatoie nuove: prima la si toglie,
     // poi la si ricollega proponendo il tasto scelto
     let result = async {
         portal.bind(&requested(Some(action.name), None)).await?;
-        portal.bind(&requested(None, Some((action.name, &trigger)))).await
+        portal
+            .bind(&requested(None, Some((action.name, &trigger))))
+            .await
     }
     .await;
     let _ = app.emit(CHANGED_EVENT, ());
-    result.map_err(|e| e.to_string())?;
+    result?;
 
-    let assigned = portal
-        .triggers
-        .lock()
-        .unwrap()
+    let assigned = lock(&portal.triggers)
         .get(action.name)
         .is_some_and(|t| !t.is_empty());
     if assigned {
         Ok(())
     } else {
-        Err("Scorciatoia non confermata: l'azione è rimasta senza tasto".into())
+        Err(Error::NotConfirmed)
     }
 }
 
 /// Combinazione nel formato della specifica XDG "shortcuts":
-/// modificatori CTRL, ALT, SHIFT, LOGO e il nome del keysym xkb.
+/// modificatori `CTRL`, `ALT`, `SHIFT`, `LOGO` e il nome del keysym xkb.
 fn xdg_trigger(keys: &Keys) -> Option<String> {
     let mut parts: Vec<String> = [
         (Modifiers::CONTROL, "CTRL"),
@@ -257,10 +326,17 @@ fn keysym(code: Code) -> Option<String> {
 mod tests {
     use super::*;
 
+    fn super_shift(code: Code) -> Keys {
+        Keys {
+            mods: Modifiers::SUPER | Modifiers::SHIFT,
+            code,
+        }
+    }
+
     #[test]
     fn modifiers_in_spec_order_and_lowercase_letter() {
         assert_eq!(
-            xdg_trigger(&Keys::super_shift(Code::KeyC)).as_deref(),
+            xdg_trigger(&super_shift(Code::KeyC)).as_deref(),
             Some("SHIFT+LOGO+c")
         );
         assert_eq!(

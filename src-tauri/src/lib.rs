@@ -1,6 +1,7 @@
-pub mod command;
-pub mod session;
-pub mod shortcut;
+mod command;
+mod error;
+mod session;
+mod shortcut;
 mod tray;
 
 use command::{list_shortcuts, set_shortcut};
@@ -10,7 +11,13 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     drop_inherited_appimage_env();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        // per primo: così registra anche i messaggi degli altri plugin
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .build(),
+        )
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::show(app);
         }))
@@ -22,10 +29,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![
-            list_shortcuts,
-            set_shortcut
-        ])
+        .invoke_handler(tauri::generate_handler![list_shortcuts, set_shortcut])
         .setup(|app| {
             tray::create(app.handle())?;
             // la finestra parte nascosta: all'avvio con il sistema resta la sola icona
@@ -44,28 +48,35 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .build(tauri::generate_context!())
-        .expect("error while building tauri application")
-        .run(|app, event| {
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 shortcut::unregister(app);
             }
-        });
+        }),
+        // il log non c'è ancora: resta l'uscita d'errore
+        Err(e) => {
+            eprintln!("impossibile avviare l'app: {e}");
+            std::process::exit(1);
+        }
+    }
 }
 
-/// Ctrl+C (SIGINT) e la chiusura dal sistema o al logout (SIGTERM) passano per
+/// Ctrl+C (`SIGINT`) e la chiusura dal sistema o al logout (`SIGTERM`) passano per
 /// l'uscita normale, così `RunEvent::Exit` annulla ciò che l'app ha lasciato.
-/// SIGKILL non si può intercettare.
+/// `SIGKILL` non si può intercettare.
 #[cfg(unix)]
 fn exit_on_signals(app: &tauri::AppHandle) {
     use tokio::signal::unix::{SignalKind, signal};
 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let (Ok(mut interrupt), Ok(mut terminate)) =
-            (signal(SignalKind::interrupt()), signal(SignalKind::terminate()))
-        else {
-            eprintln!("impossibile ascoltare i segnali di chiusura");
+        let (Ok(mut interrupt), Ok(mut terminate)) = (
+            signal(SignalKind::interrupt()),
+            signal(SignalKind::terminate()),
+        ) else {
+            log::error!("impossibile ascoltare i segnali di chiusura");
             return;
         };
         tokio::select! {
@@ -76,10 +87,10 @@ fn exit_on_signals(app: &tauri::AppHandle) {
     });
 }
 
-/// `APPIMAGE` e `APPDIR` le imposta il runtime AppImage per il programma che
+/// `APPIMAGE` e `APPDIR` le imposta il runtime `AppImage` per il programma che
 /// contiene, ma passano anche ai processi che lancia. Se l'app è stata avviata
-/// da un altro AppImage (per esempio un launcher) le eredita, e Tauri e il
-/// plugin di autostart la scambiano per quell'AppImage. Si tolgono quando
+/// da un altro `AppImage` (per esempio un launcher) le eredita, e Tauri e il
+/// plugin di autostart la scambiano per quell'`AppImage`. Si tolgono quando
 /// l'eseguibile non è dentro `APPDIR`.
 #[cfg(target_os = "linux")]
 fn drop_inherited_appimage_env() {
@@ -118,7 +129,10 @@ mod tests {
     #[test]
     fn inherited_env_is_dropped() {
         let vicinae = Path::new("/tmp/.mount_Vicinae123");
-        assert!(!inside_appdir(Path::new("/usr/bin/tools-app"), Some(vicinae)));
+        assert!(!inside_appdir(
+            Path::new("/usr/bin/tools-app"),
+            Some(vicinae)
+        ));
         assert!(!inside_appdir(Path::new("/usr/bin/tools-app"), None));
     }
 }

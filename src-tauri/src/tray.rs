@@ -5,13 +5,13 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 /// Argomento con cui l'autostart lancia l'app: parte con la sola icona
-pub const AUTOSTART_ARG: &str = "--autostart";
+pub(crate) const AUTOSTART_ARG: &str = "--autostart";
 
-pub fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
+pub(crate) fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
 }
 
-pub fn show(app: &AppHandle) {
+pub(crate) fn show(app: &AppHandle) {
     if let Some(window) = main_window(app) {
         let _ = window.unminimize();
         let _ = window.show();
@@ -19,7 +19,7 @@ pub fn show(app: &AppHandle) {
     }
 }
 
-pub fn create(app: &AppHandle) -> tauri::Result<()> {
+pub(crate) fn create(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Apri", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Esci", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;

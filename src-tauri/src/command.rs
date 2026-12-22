@@ -1,24 +1,29 @@
 use serde::Serialize;
 use tauri::AppHandle;
 
+use crate::error::{Error, Result};
 use crate::shortcut::{self, ACTIONS, Backend};
 
 #[derive(Serialize)]
-pub struct ShortcutInfo {
+pub(crate) struct ShortcutInfo {
     name: &'static str,
-    /// X11: formato del plugin ("shift+super+KeyC");
-    /// portale: descrizione del desktop ("Meta+Shift+C"), vuota se non assegnata
+    /// X11: formato del plugin (`shift+super+KeyC`);
+    /// portale: descrizione del desktop (`Meta+Shift+C`), vuota se non assegnata
     trigger: String,
 }
 
 #[derive(Serialize)]
-pub struct ShortcutList {
+pub(crate) struct ShortcutList {
     backend: Backend,
     actions: Vec<ShortcutInfo>,
 }
 
 #[tauri::command]
-pub fn list_shortcuts(app: AppHandle) -> ShortcutList {
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "i comandi Tauri ricevono gli argomenti per valore"
+)]
+pub(crate) fn list_shortcuts(app: AppHandle) -> ShortcutList {
     let mut triggers = shortcut::triggers(&app);
     ShortcutList {
         backend: shortcut::backend(),
@@ -35,11 +40,11 @@ pub fn list_shortcuts(app: AppHandle) -> ShortcutList {
 /// Imposta la combinazione scelta nell'app. Con il portale il desktop chiede
 /// conferma, e il comando ritorna quando l'utente ha risposto.
 #[tauri::command]
-pub async fn set_shortcut(app: AppHandle, name: String, keys: String) -> Result<(), String> {
+pub(crate) async fn set_shortcut(app: AppHandle, name: String, keys: String) -> Result<()> {
     match shortcut::backend() {
         Backend::X11 => shortcut::x11::set(&app, &name, &keys),
         #[cfg(target_os = "linux")]
         Backend::Portal => shortcut::portal::set(&app, &name, &keys).await,
-        _ => Err("Scorciatoie globali non disponibili in questa sessione".into()),
+        _ => Err(Error::Unavailable),
     }
 }

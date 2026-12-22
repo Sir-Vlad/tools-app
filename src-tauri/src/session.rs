@@ -1,13 +1,13 @@
 use std::env;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Session {
+pub(crate) enum Session {
     Wayland,
     X11,
     Unknown,
 }
 
-pub fn detect() -> Session {
+pub(crate) fn detect() -> Session {
     match env::var("XDG_SESSION_TYPE").as_deref() {
         Ok("wayland") => Session::Wayland,
         Ok("x11") => Session::X11,
