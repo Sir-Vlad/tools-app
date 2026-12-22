@@ -66,7 +66,7 @@ const current = computed(() => pages.find(p => p.id === currentId.value) ?? page
 
     <SidebarInset class="min-h-0 overflow-hidden rounded-tl-lg border-t border-l border-content-border bg-content">
       <div class="overflow-y-auto px-10 pt-8 pb-10">
-        <div class="mx-auto max-w-[1000px]">
+        <div class="mx-auto max-w-250">
           <h1 class="text-[28px] font-semibold">
             {{ current.label }}
           </h1>

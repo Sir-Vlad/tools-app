@@ -3,12 +3,14 @@ import vue from '@vitejs/plugin-vue';
 import process from 'node:process';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
+import vueDevTools from 'vite-plugin-vue-devtools';
 
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [vue(), tailwindcss()],
+  // vueDevTools si attiva solo con il server di sviluppo, non nella build
+  plugins: [vueDevTools(), vue(), tailwindcss()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
