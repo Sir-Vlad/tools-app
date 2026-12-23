@@ -26,3 +26,6 @@ dist-ssr
 # Claude
 docs/specs/*
 docs/handoff/*
+
+# Cargo (workspace)
+/target

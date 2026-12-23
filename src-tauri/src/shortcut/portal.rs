@@ -23,8 +23,9 @@ use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut as HotKey};
 
+use crate::customization;
 use crate::error::{Error, Result};
-use crate::shortcut::{ACTIONS, CHANGED_EVENT, Keys, desktop_entry, execute, find};
+use crate::shortcut::{CHANGED_EVENT, desktop_entry, execute, find, shortcut};
 
 /// Attesa tra un tentativo e l'altro di riaprire la sessione
 const RETRY_MIN: Duration = Duration::from_secs(1);
@@ -90,16 +91,19 @@ impl Portal {
 
 /// Scorciatoie da chiedere al portale: tutte le azioni con il tasto predefinito,
 /// tranne `skip`; `choice` sostituisce il tasto proposto per un'azione
-fn requested(skip: Option<&str>, choice: Option<(&str, &str)>) -> Vec<NewShortcut> {
-    ACTIONS
-        .iter()
-        .filter(|a| Some(a.name) != skip)
+fn requested(
+    app: &AppHandle,
+    skip: Option<&str>,
+    choice: Option<(&str, &str)>,
+) -> Vec<NewShortcut> {
+    customization::actions(app)
+        .filter(|a| Some(a.id()) != skip)
         .map(|a| {
             let trigger = match choice {
-                Some((name, trigger)) if name == a.name => Some(trigger.to_string()),
-                _ => xdg_trigger(&a.keys),
+                Some((id, trigger)) if id == a.id() => Some(trigger.to_string()),
+                _ => xdg_trigger(&shortcut(a.default_keys())),
             };
-            NewShortcut::new(a.name, a.name).preferred_trigger(trigger.as_deref())
+            NewShortcut::new(a.id(), a.label()).preferred_trigger(trigger.as_deref())
         })
         .collect()
 }
@@ -197,8 +201,8 @@ async fn run(app: &AppHandle) -> Result<()> {
     });
 
     // per le azioni già note il desktop tiene i tasti scelti in precedenza
-    if !ACTIONS.is_empty() {
-        portal.bind(&requested(None, None)).await?;
+    if customization::actions(app).next().is_some() {
+        portal.bind(&requested(app, None, None)).await?;
     }
 
     let mut activated = portal.proxy.receive_activated().await?;
@@ -210,7 +214,7 @@ async fn run(app: &AppHandle) -> Result<()> {
     loop {
         tokio::select! {
             Some(event) = activated.next() => {
-                if let Ok(action) = find(event.shortcut_id()) {
+                if let Ok(action) = find(app, event.shortcut_id()) {
                     execute(app, action);
                 }
             }
@@ -229,23 +233,18 @@ async fn run(app: &AppHandle) -> Result<()> {
 /// o se l'utente non ne ha assegnata una
 pub(crate) fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
     let current = current(app).map_or_else(HashMap::new, |p| lock(&p.triggers).clone());
-    ACTIONS
-        .iter()
-        .map(|a| (a.name, current.get(a.name).cloned().unwrap_or_default()))
+    customization::actions(app)
+        .map(|a| (a.id(), current.get(a.id()).cloned().unwrap_or_default()))
         .collect()
 }
 
 /// Cambia il tasto di un'azione con quello scelto nell'app (formato del plugin,
 /// `shift+super+KeyC`). Il desktop mostra la richiesta di conferma; ritorna
 /// quando l'utente ha risposto.
-pub(crate) async fn set(app: &AppHandle, name: &str, keys: &str) -> Result<()> {
-    let action = find(name)?;
+pub(crate) async fn set(app: &AppHandle, id: &str, keys: &str) -> Result<()> {
+    let action = find(app, id)?;
     let hotkey: HotKey = keys.parse().map_err(|_| Error::InvalidShortcut)?;
-    let trigger = xdg_trigger(&Keys {
-        mods: hotkey.mods,
-        code: hotkey.key,
-    })
-    .ok_or(Error::UnsupportedKey)?;
+    let trigger = xdg_trigger(&hotkey).ok_or(Error::UnsupportedKey)?;
 
     let portal = current(app).ok_or(Error::PortalNotReady)?;
     let _changing = portal.changing.lock().await;
@@ -253,9 +252,11 @@ pub(crate) async fn set(app: &AppHandle, name: &str, keys: &str) -> Result<()> {
     // il desktop chiede conferma solo per scorciatoie nuove: prima la si toglie,
     // poi la si ricollega proponendo il tasto scelto
     let result = async {
-        portal.bind(&requested(Some(action.name), None)).await?;
         portal
-            .bind(&requested(None, Some((action.name, &trigger))))
+            .bind(&requested(app, Some(action.id()), None))
+            .await?;
+        portal
+            .bind(&requested(app, None, Some((action.id(), &trigger))))
             .await
     }
     .await;
@@ -263,7 +264,7 @@ pub(crate) async fn set(app: &AppHandle, name: &str, keys: &str) -> Result<()> {
     result?;
 
     let assigned = lock(&portal.triggers)
-        .get(action.name)
+        .get(action.id())
         .is_some_and(|t| !t.is_empty());
     if assigned {
         Ok(())
@@ -274,7 +275,7 @@ pub(crate) async fn set(app: &AppHandle, name: &str, keys: &str) -> Result<()> {
 
 /// Combinazione nel formato della specifica XDG "shortcuts":
 /// modificatori `CTRL`, `ALT`, `SHIFT`, `LOGO` e il nome del keysym xkb.
-fn xdg_trigger(keys: &Keys) -> Option<String> {
+fn xdg_trigger(keys: &HotKey) -> Option<String> {
     let mut parts: Vec<String> = [
         (Modifiers::CONTROL, "CTRL"),
         (Modifiers::ALT, "ALT"),
@@ -285,7 +286,7 @@ fn xdg_trigger(keys: &Keys) -> Option<String> {
     .filter(|(m, _)| keys.mods.contains(*m))
     .map(|(_, name)| name.to_string())
     .collect();
-    parts.push(keysym(keys.code)?);
+    parts.push(keysym(keys.key)?);
     Some(parts.join("+"))
 }
 
@@ -326,37 +327,25 @@ fn keysym(code: Code) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn super_shift(code: Code) -> Keys {
-        Keys {
-            mods: Modifiers::SUPER | Modifiers::SHIFT,
-            code,
-        }
+    fn trigger(keys: &str) -> Option<String> {
+        xdg_trigger(&keys.parse().unwrap())
     }
 
     #[test]
     fn modifiers_in_spec_order_and_lowercase_letter() {
-        assert_eq!(
-            xdg_trigger(&super_shift(Code::KeyC)).as_deref(),
-            Some("SHIFT+LOGO+c")
-        );
-        assert_eq!(
-            xdg_trigger(&Keys::ctrl_alt(Code::Digit5)).as_deref(),
-            Some("CTRL+ALT+5")
-        );
+        assert_eq!(trigger("shift+super+KeyC").as_deref(), Some("SHIFT+LOGO+c"));
+        assert_eq!(trigger("control+alt+Digit5").as_deref(), Some("CTRL+ALT+5"));
     }
 
     #[test]
     fn named_keys() {
         assert_eq!(
-            xdg_trigger(&Keys::ctrl_alt(Code::ArrowUp)).as_deref(),
+            trigger("control+alt+ArrowUp").as_deref(),
             Some("CTRL+ALT+Up")
         );
+        assert_eq!(trigger("control+alt+F11").as_deref(), Some("CTRL+ALT+F11"));
         assert_eq!(
-            xdg_trigger(&Keys::ctrl_alt(Code::F11)).as_deref(),
-            Some("CTRL+ALT+F11")
-        );
-        assert_eq!(
-            xdg_trigger(&Keys::ctrl_alt(Code::PageDown)).as_deref(),
+            trigger("control+alt+PageDown").as_deref(),
             Some("CTRL+ALT+Page_Down")
         );
     }
@@ -380,8 +369,21 @@ mod tests {
         );
     }
 
+    /// Ogni tasto predefinito deve avere un keysym, se no il portale non
+    /// riceve nessuna proposta per quell'azione
+    #[test]
+    fn default_keys_supported_by_portal() {
+        for action in crate::customization::tests::compiled_actions() {
+            assert!(
+                xdg_trigger(&shortcut(action.default_keys())).is_some(),
+                "{}: tasto predefinito senza keysym per il portale",
+                action.id()
+            );
+        }
+    }
+
     #[test]
     fn unknown_key_has_no_preference() {
-        assert_eq!(xdg_trigger(&Keys::ctrl_alt(Code::NumpadAdd)), None);
+        assert_eq!(trigger("control+alt+NumpadAdd"), None);
     }
 }

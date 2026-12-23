@@ -3848,6 +3848,31 @@ dependencies = [
  "tauri-plugin-single-instance",
  "thiserror 2.0.21",
  "tokio",
+ "tools-core",
+ "tools-hello-world",
+ "tools-platform",
+]
+
+[[package]]
+name = "tools-core"
+version = "0.1.0"
+dependencies = [
+ "keyboard-types 0.7.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "tools-hello-world"
+version = "0.1.0"
+dependencies = [
+ "tools-core",
+]
+
+[[package]]
+name = "tools-platform"
+version = "0.1.0"
+dependencies = [
+ "tools-core",
 ]
 
 [[package]]

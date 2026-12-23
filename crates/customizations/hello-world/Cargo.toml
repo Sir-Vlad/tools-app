@@ -1,0 +1,11 @@
+[package]
+name = "tools-hello-world"
+description = "Personalizzazione di prova: una scorciatoia che mostra una notifica"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tools-core.workspace = true
+
+[lints]
+workspace = true

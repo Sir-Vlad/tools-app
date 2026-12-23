@@ -11,10 +11,11 @@ use std::collections::HashMap;
 use serde::Serialize;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Runtime};
-use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
+use tauri_plugin_global_shortcut::Shortcut;
+use tools_core::{Action, Keys, Session};
 
+use crate::customization::{self, AppContext};
 use crate::error::{Error, Result};
-use crate::session::{self, Session};
 
 /// Evento per il frontend: le combinazioni sono cambiate
 pub(crate) const CHANGED_EVENT: &str = "shortcuts-changed";
@@ -23,65 +24,22 @@ pub(crate) fn build_shortcut<R: Runtime>() -> TauriPlugin<R> {
     tauri_plugin_global_shortcut::Builder::<R>::new().build()
 }
 
-#[derive(Debug)]
-pub(crate) struct Keys {
-    pub mods: Modifiers,
-    pub code: Code,
+/// Tasti di `tools-core` nel tipo del plugin: sono gli stessi `Code` e `Modifiers`
+fn shortcut(keys: Keys) -> Shortcut {
+    Shortcut::new(Some(keys.mods), keys.code)
 }
 
-impl Keys {
-    pub const fn ctrl_alt(code: Code) -> Self {
-        Self {
-            mods: Modifiers::CONTROL.union(Modifiers::ALT),
-            code,
-        }
-    }
-
-    pub fn shortcut(&self) -> Shortcut {
-        Shortcut::new(Some(self.mods), self.code)
-    }
+fn find(app: &AppHandle, id: &str) -> Result<&'static dyn Action> {
+    customization::actions(app)
+        .find(|a| a.id() == id)
+        .ok_or_else(|| Error::UnknownAction(id.into()))
 }
 
-#[derive(Debug)]
-pub(crate) struct Action {
-    /// Identificatore stabile: chiave in shortcuts.json e id nel portale
-    pub name: &'static str,
-    pub keys: Keys,
-    pub run: fn(&AppHandle) -> Result<()>,
-}
-
-pub(crate) const ACTIONS: &[Action] = &[
-    // Azione di prova per verificare le scorciatoie: da togliere
-    Action {
-        name: "hello-world",
-        keys: Keys::ctrl_alt(Code::KeyH),
-        run: hello_world,
-    },
-];
-
-fn hello_world(app: &AppHandle) -> Result<()> {
-    use tauri_plugin_notification::NotificationExt;
-
-    app.notification()
-        .builder()
-        .title("Tools")
-        .body("Hello world")
-        .show()?;
-    Ok(())
-}
-
-fn find(name: &str) -> Result<&'static Action> {
-    ACTIONS
-        .iter()
-        .find(|a| a.name == name)
-        .ok_or_else(|| Error::UnknownAction(name.into()))
-}
-
-fn execute(app: &AppHandle, action: &'static Action) {
-    let app = app.clone();
+fn execute(app: &AppHandle, action: &'static dyn Action) {
+    let ctx = AppContext(app.clone());
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(e) = (action.run)(&app) {
-            log::error!("{}: {e}", action.name);
+        if let Err(e) = action.run(&ctx) {
+            log::error!("{}: {e}", action.id());
         }
     });
 }
@@ -98,8 +56,8 @@ pub(crate) enum Backend {
     None,
 }
 
-pub(crate) fn backend() -> Backend {
-    match session::detect() {
+pub(crate) fn backend(app: &AppHandle) -> Backend {
+    match customization::system(app).session {
         Session::X11 => Backend::X11,
         Session::Wayland => Backend::Portal,
         Session::Unknown => Backend::None,
@@ -108,7 +66,7 @@ pub(crate) fn backend() -> Backend {
 
 /// Registra le scorciatoie all'avvio dell'app
 pub(crate) fn register(app: &AppHandle) {
-    match backend() {
+    match backend(app) {
         Backend::X11 => x11::register(app),
         Backend::Portal => portal::start(app),
         Backend::None => log::warn!("{}", Error::Unavailable),
@@ -117,14 +75,14 @@ pub(crate) fn register(app: &AppHandle) {
 
 /// Annulla alla chiusura dell'app ciò che `register` ha lasciato sul sistema
 pub(crate) fn unregister(app: &AppHandle) {
-    if backend() == Backend::Portal {
+    if backend(app) == Backend::Portal {
         desktop_entry::remove(app);
     }
 }
 
 /// Combinazione attuale di ogni azione, nel formato del backend
 pub(crate) fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
-    match backend() {
+    match backend(app) {
         Backend::X11 => x11::triggers(app),
         Backend::Portal => portal::triggers(app),
         Backend::None => HashMap::new(),

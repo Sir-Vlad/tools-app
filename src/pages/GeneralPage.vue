@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { ShortcutInfo } from '@/store/shortcutStore';
-import { CircleAlert, Keyboard, Pencil, Power, TriangleAlert } from '@lucide/vue';
+import { CircleAlert, Keyboard, Pencil, Power, Puzzle, TriangleAlert } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import ShortcutDialog from '@/components/shortcut/ShortcutDialog.vue';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
@@ -11,10 +12,17 @@ import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
 import { shortcutLabels } from '@/lib/shortcut';
 import { useAutostart } from '@/store/autostartStore';
+import { useCustomizations } from '@/store/customizationStore';
 import { useShortcuts } from '@/store/shortcutStore';
 
 const autostart = useAutostart();
 const shortcuts = useShortcuts();
+const customizations = useCustomizations();
+
+const systemLabel = computed(() => {
+  const s = customizations.system;
+  return s ? [s.distro, s.desktop, s.session].filter(Boolean).join(' · ') : '';
+});
 
 const editing = ref<ShortcutInfo | null>(null);
 const dialogOpen = ref(false);
@@ -75,6 +83,54 @@ const labels = computed(() => {
   </ItemGroup>
 
   <h2 class="mt-6 mb-2 text-sm font-semibold">
+    Personalizzazioni
+  </h2>
+  <p v-if="systemLabel" class="mb-2 text-xs text-muted-foreground">
+    Sistema: {{ systemLabel }}
+  </p>
+  <ItemGroup class="gap-1">
+    <Alert v-if="customizations.error" variant="destructive">
+      <CircleAlert />
+      <AlertTitle>Errore</AlertTitle>
+      <AlertDescription>{{ customizations.error }}</AlertDescription>
+    </Alert>
+    <Empty
+      v-if="!customizations.isLoading && customizations.customizations.length === 0"
+      class="border"
+    >
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Puzzle />
+        </EmptyMedia>
+        <EmptyTitle>Nessuna personalizzazione</EmptyTitle>
+        <EmptyDescription>
+          Questa build non ne include: si scelgono con le feature di Cargo.
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+    <!-- quelle non adatte al sistema restano visibili, disattivate, con il motivo -->
+    <Item
+      v-for="c in customizations.customizations"
+      :key="c.id"
+      variant="card"
+      :aria-disabled="c.unavailable ? true : undefined"
+    >
+      <ItemMedia>
+        <Puzzle />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{{ c.name }}</ItemTitle>
+        <ItemDescription>{{ c.description }}</ItemDescription>
+      </ItemContent>
+      <ItemActions v-if="c.unavailable">
+        <Badge variant="outline">
+          {{ c.unavailable }}
+        </Badge>
+      </ItemActions>
+    </Item>
+  </ItemGroup>
+
+  <h2 class="mt-6 mb-2 text-sm font-semibold">
     Scorciatoie
   </h2>
   <ItemGroup class="gap-1">
@@ -113,7 +169,7 @@ const labels = computed(() => {
       </ItemMedia>
       <ItemContent>
         <ItemTitle>
-          {{ action.name }}
+          {{ action.label }}
         </ItemTitle>
       </ItemContent>
       <ItemActions>
@@ -131,7 +187,7 @@ const labels = computed(() => {
           variant="ghost"
           size="icon-sm"
           :disabled="shortcuts.backend === 'none'"
-          :aria-label="`Modifica scorciatoia ${action.name}`"
+          :aria-label="`Modifica scorciatoia ${action.label}`"
           @click="edit(action)"
         >
           <Pencil />
@@ -143,7 +199,7 @@ const labels = computed(() => {
   <ShortcutDialog
     v-if="editing"
     v-model:open="dialogOpen"
-    :name="editing.name"
+    :name="editing.label"
     :current="labels.get(editing.name) ?? []"
     :needs-confirmation="shortcuts.backend === 'portal'"
     :save="save"

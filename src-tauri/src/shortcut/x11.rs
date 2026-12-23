@@ -11,7 +11,10 @@ use tauri_plugin_global_shortcut::Shortcut;
 use tauri_plugin_global_shortcut::ShortcutState;
 
 use crate::error::{Error, Result};
-use crate::shortcut::{ACTIONS, Action, execute, find};
+use tools_core::Action;
+
+use crate::customization;
+use crate::shortcut::{execute, find, shortcut};
 
 const NAME_FILE_SHORTCUT: &str = "shortcuts.json";
 
@@ -39,13 +42,13 @@ fn save(app: &AppHandle, map: &ShortcutMap) -> Result<()> {
 }
 
 /// Scelta dell'utente, altrimenti il predefinito
-fn keys_for(map: &ShortcutMap, action: &Action) -> Shortcut {
-    map.get(action.name)
+fn keys_for(map: &ShortcutMap, action: &dyn Action) -> Shortcut {
+    map.get(action.id())
         .and_then(|s| s.parse().ok())
-        .unwrap_or_else(|| action.keys.shortcut())
+        .unwrap_or_else(|| shortcut(action.default_keys()))
 }
 
-fn bind(app: &AppHandle, action: &'static Action, keys: Shortcut) -> Result<()> {
+fn bind(app: &AppHandle, action: &'static dyn Action, keys: Shortcut) -> Result<()> {
     app.global_shortcut()
         .on_shortcut(keys, move |app, _, event| {
             if event.state == ShortcutState::Pressed {
@@ -58,9 +61,9 @@ fn bind(app: &AppHandle, action: &'static Action, keys: Shortcut) -> Result<()> 
 /// Registra tutte le azioni con le combinazioni salvate
 pub(crate) fn register(app: &AppHandle) {
     let map = load(app);
-    for action in ACTIONS {
+    for action in customization::actions(app) {
         if let Err(e) = bind(app, action, keys_for(&map, action)) {
-            log::error!("impossibile registrare {}: {e}", action.name);
+            log::error!("impossibile registrare {}: {e}", action.id());
         }
     }
 }
@@ -68,16 +71,15 @@ pub(crate) fn register(app: &AppHandle) {
 /// Combinazione attuale di ogni azione, nel formato del plugin
 pub(crate) fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
     let map = load(app);
-    ACTIONS
-        .iter()
-        .map(|a| (a.name, keys_for(&map, a).into_string()))
+    customization::actions(app)
+        .map(|a| (a.id(), keys_for(&map, a).into_string()))
         .collect()
 }
 
 /// Cambia la combinazione di un'azione e la salva.
 /// Se la registrazione o il salvataggio falliscono torna alla precedente.
-pub(crate) fn set(app: &AppHandle, name: &str, keys: &str) -> Result<()> {
-    let action = find(name)?;
+pub(crate) fn set(app: &AppHandle, id: &str, keys: &str) -> Result<()> {
+    let action = find(app, id)?;
     let new: Shortcut = keys.parse().map_err(|_| Error::InvalidShortcut)?;
     let mut map = load(app);
     let old = keys_for(&map, action);
@@ -85,10 +87,7 @@ pub(crate) fn set(app: &AppHandle, name: &str, keys: &str) -> Result<()> {
     if new == old {
         return Ok(());
     }
-    if ACTIONS
-        .iter()
-        .any(|a| a.name != action.name && keys_for(&map, a) == new)
-    {
+    if customization::actions(app).any(|a| a.id() != action.id() && keys_for(&map, a) == new) {
         return Err(Error::ShortcutInUse);
     }
 
@@ -98,7 +97,7 @@ pub(crate) fn set(app: &AppHandle, name: &str, keys: &str) -> Result<()> {
         return Err(e);
     }
 
-    map.insert(action.name.into(), new.into_string());
+    map.insert(action.id().into(), new.into_string());
     if let Err(e) = save(app, &map) {
         let _ = app.global_shortcut().unregister(new);
         let _ = bind(app, action, old);

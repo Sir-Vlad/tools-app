@@ -3,12 +3,13 @@
 compile_error!("tools-app supporta solo Linux");
 
 mod command;
+mod customization;
 mod error;
-mod session;
 mod shortcut;
 mod tray;
 
-use command::{list_shortcuts, set_shortcut};
+use command::{list_customizations, list_shortcuts, set_shortcut};
+use tauri::Manager;
 
 pub fn run() {
     drop_inherited_appimage_env();
@@ -31,8 +32,14 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![list_shortcuts, set_shortcut])
+        .invoke_handler(tauri::generate_handler![
+            list_customizations,
+            list_shortcuts,
+            set_shortcut
+        ])
         .setup(|app| {
+            // prima di tutto: scorciatoie e comandi leggono il registro
+            app.manage(customization::Registry::detect());
             tray::create(app.handle())?;
             // la finestra parte nascosta: all'avvio con il sistema resta la sola icona
             if !std::env::args().any(|a| a == tray::AUTOSTART_ARG) {

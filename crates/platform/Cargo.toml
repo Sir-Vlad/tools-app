@@ -1,0 +1,11 @@
+[package]
+name = "tools-platform"
+description = "Rilevamento del sistema: distro, desktop, sessione"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tools-core.workspace = true
+
+[lints]
+workspace = true

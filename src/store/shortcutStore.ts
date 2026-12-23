@@ -7,7 +7,9 @@ import { listen } from '@tauri-apps/api/event';
 export type ShortcutBackend = 'x11' | 'portal' | 'none';
 
 export interface ShortcutInfo {
+  /** id dell'azione */
   name: string;
+  label: string;
   /** x11: "shift+super+KeyC"; portal: descrizione del desktop, vuota se non assegnata */
   trigger: string;
 }

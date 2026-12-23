@@ -1,13 +1,10 @@
 use std::env;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Session {
-    Wayland,
-    X11,
-    Unknown,
-}
+use tools_core::Session;
 
-pub(crate) fn detect() -> Session {
+/// Tipo di sessione grafica
+#[must_use]
+pub fn session() -> Session {
     match env::var("XDG_SESSION_TYPE").as_deref() {
         Ok("wayland") => Session::Wayland,
         Ok("x11") => Session::X11,

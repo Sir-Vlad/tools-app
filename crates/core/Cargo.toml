@@ -1,0 +1,12 @@
+[package]
+name = "tools-core"
+description = "Modello comune delle personalizzazioni: sistema, requisiti, azioni"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+keyboard-types.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

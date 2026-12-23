@@ -29,7 +29,7 @@ pub enum Error {
     #[error(transparent)]
     GlobalShortcut(#[from] tauri_plugin_global_shortcut::Error),
     #[error(transparent)]
-    Notification(#[from] tauri_plugin_notification::Error),
+    Customization(#[from] tools_core::Error),
     #[error(transparent)]
     Portal(#[from] ashpd::Error),
 }
