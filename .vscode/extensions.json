@@ -1,7 +1,11 @@
 {
   "recommendations": [
-    "Vue.volar",
     "tauri-apps.tauri-vscode",
+    "bradlc.vscode-tailwindcss",
+    "christian-kohler.npm-intellisense",
+    "tamasfe.even-better-toml",
+    "panicbit.cargo",
+    "vue.volar",
     "rust-lang.rust-analyzer"
   ]
 }

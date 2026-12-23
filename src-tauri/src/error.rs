@@ -30,7 +30,6 @@ pub enum Error {
     GlobalShortcut(#[from] tauri_plugin_global_shortcut::Error),
     #[error(transparent)]
     Notification(#[from] tauri_plugin_notification::Error),
-    #[cfg(target_os = "linux")]
     #[error(transparent)]
     Portal(#[from] ashpd::Error),
 }

@@ -1,3 +1,7 @@
+// L'app usa il desktop Linux (D-Bus, portali xdg, KDE): altre piattaforme no
+#[cfg(not(target_os = "linux"))]
+compile_error!("tools-app supporta solo Linux");
+
 mod command;
 mod error;
 mod session;
@@ -6,9 +10,7 @@ mod tray;
 
 use command::{list_shortcuts, set_shortcut};
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(target_os = "linux")]
     drop_inherited_appimage_env();
 
     let app = tauri::Builder::default()
@@ -37,7 +39,6 @@ pub fn run() {
                 tray::show(app.handle());
             }
             shortcut::register(app.handle());
-            #[cfg(unix)]
             exit_on_signals(app.handle());
             Ok(())
         })
@@ -66,7 +67,6 @@ pub fn run() {
 /// Ctrl+C (`SIGINT`) e la chiusura dal sistema o al logout (`SIGTERM`) passano per
 /// l'uscita normale, così `RunEvent::Exit` annulla ciò che l'app ha lasciato.
 /// `SIGKILL` non si può intercettare.
-#[cfg(unix)]
 fn exit_on_signals(app: &tauri::AppHandle) {
     use tokio::signal::unix::{SignalKind, signal};
 
@@ -92,7 +92,6 @@ fn exit_on_signals(app: &tauri::AppHandle) {
 /// da un altro `AppImage` (per esempio un launcher) le eredita, e Tauri e il
 /// plugin di autostart la scambiano per quell'`AppImage`. Si tolgono quando
 /// l'eseguibile non è dentro `APPDIR`.
-#[cfg(target_os = "linux")]
 fn drop_inherited_appimage_env() {
     let Ok(exe) = std::env::current_exe() else {
         return;
@@ -110,12 +109,11 @@ fn drop_inherited_appimage_env() {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn inside_appdir(exe: &std::path::Path, appdir: Option<&std::path::Path>) -> bool {
     appdir.is_some_and(|dir| exe.starts_with(dir))
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::inside_appdir;
     use std::path::Path;

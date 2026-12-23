@@ -43,8 +43,7 @@ pub(crate) fn list_shortcuts(app: AppHandle) -> ShortcutList {
 pub(crate) async fn set_shortcut(app: AppHandle, name: String, keys: String) -> Result<()> {
     match shortcut::backend() {
         Backend::X11 => shortcut::x11::set(&app, &name, &keys),
-        #[cfg(target_os = "linux")]
         Backend::Portal => shortcut::portal::set(&app, &name, &keys).await,
-        _ => Err(Error::Unavailable),
+        Backend::None => Err(Error::Unavailable),
     }
 }

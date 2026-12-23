@@ -2,9 +2,7 @@
 //! Il metodo dipende dalla sessione: plugin `global-shortcut` su X11,
 //! portale `GlobalShortcuts` su Wayland.
 
-#[cfg(target_os = "linux")]
 mod desktop_entry;
-#[cfg(target_os = "linux")]
 pub(crate) mod portal;
 pub(crate) mod x11;
 
@@ -103,9 +101,8 @@ pub(crate) enum Backend {
 pub(crate) fn backend() -> Backend {
     match session::detect() {
         Session::X11 => Backend::X11,
-        #[cfg(target_os = "linux")]
         Session::Wayland => Backend::Portal,
-        _ => Backend::None,
+        Session::Unknown => Backend::None,
     }
 }
 
@@ -113,28 +110,23 @@ pub(crate) fn backend() -> Backend {
 pub(crate) fn register(app: &AppHandle) {
     match backend() {
         Backend::X11 => x11::register(app),
-        #[cfg(target_os = "linux")]
         Backend::Portal => portal::start(app),
-        _ => log::warn!("{}", Error::Unavailable),
+        Backend::None => log::warn!("{}", Error::Unavailable),
     }
 }
 
 /// Annulla alla chiusura dell'app ciò che `register` ha lasciato sul sistema
 pub(crate) fn unregister(app: &AppHandle) {
-    #[cfg(target_os = "linux")]
     if backend() == Backend::Portal {
         desktop_entry::remove(app);
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = app;
 }
 
 /// Combinazione attuale di ogni azione, nel formato del backend
 pub(crate) fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
     match backend() {
         Backend::X11 => x11::triggers(app),
-        #[cfg(target_os = "linux")]
         Backend::Portal => portal::triggers(app),
-        _ => HashMap::new(),
+        Backend::None => HashMap::new(),
     }
 }
