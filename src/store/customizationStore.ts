@@ -102,6 +102,8 @@ export const useCustomizations = defineStore('customizations', () => {
       progress.value = payload.total ? payload.done * 100 / payload.total : null;
     }
   });
+  // all'avvio si attivano in background, dopo che la finestra è comparsa
+  listen('customizations-changed', fetchCustomizations);
   fetchCustomizations();
 
   return {

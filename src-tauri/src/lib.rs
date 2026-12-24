@@ -41,7 +41,6 @@ pub fn run() {
                 .args([tray::AUTOSTART_ARG])
                 .build(),
         )
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             install_customization,
@@ -53,14 +52,12 @@ pub fn run() {
         .setup(|app| {
             // prima di tutto: scorciatoie e comandi leggono il registro
             app.manage(customization::Registry::detect());
-            // le scorciatoie sono quelle delle personalizzazioni attive
-            customization::start_all(app.handle());
             tray::create(app.handle())?;
             // la finestra parte nascosta: all'avvio con il sistema resta la sola icona
             if !std::env::args().any(|a| a == tray::AUTOSTART_ARG) {
                 tray::show(app.handle());
             }
-            shortcut::register(app.handle());
+            customization::start_all(app.handle());
             exit_on_signals(app.handle());
             Ok(())
         })
@@ -75,8 +72,8 @@ pub fn run() {
     match app {
         Ok(app) => app.run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                shortcut::unregister(app);
                 customization::stop_all(app);
+                shortcut::unregister(app);
             }
         }),
         // il log non c'è ancora: resta l'uscita d'errore

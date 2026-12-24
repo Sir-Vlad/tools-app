@@ -2,9 +2,14 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use tools_core::{Error, Progress, Result};
+
+/// Attesa massima per collegarsi e per ogni lettura: una rete che si blocca dà
+/// un errore, mentre un download lento ma attivo continua
+const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Scarica `url` in `dest` e lo rende eseguibile, solo se il contenuto ha lo
 /// SHA-256 atteso (esadecimale minuscolo). Scrive prima in `<dest>.part`: un
@@ -40,7 +45,14 @@ fn fetch(url: &str, sha256: &str, part: &Path, progress: &mut dyn FnMut(Progress
         url: url.into(),
         reason,
     };
-    let response = ureq::get(url).call().map_err(|e| failed(e.to_string()))?;
+    let response = ureq::get(url)
+        .config()
+        .timeout_resolve(Some(TIMEOUT))
+        .timeout_connect(Some(TIMEOUT))
+        .timeout_per_read(Some(TIMEOUT))
+        .build()
+        .call()
+        .map_err(|e| failed(e.to_string()))?;
     let body = response.into_body();
     let total = body.content_length();
     let mut reader = body.into_reader();
@@ -84,7 +96,89 @@ fn hex(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::hex;
+    use std::net::TcpListener;
+    use std::path::PathBuf;
+    use std::thread;
+
+    use super::*;
+
+    const BODY: &str = "contenuto";
+
+    /// Server HTTP per una sola richiesta: dichiara `length` byte e manda `BODY`
+    fn serve(length: usize) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 1024]).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{BODY}"
+            )
+            .unwrap();
+        });
+        url
+    }
+
+    /// Cartella vuota tutta del test
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tools-app-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn matching_file_is_installed_executable() {
+        let dir = temp_dir("ok");
+        let dest = dir.join("sub/program");
+        let mut last = None;
+        let sha256 = hex(&Sha256::digest(BODY));
+        download(&serve(BODY.len()), &sha256, &dest, &mut |p| last = Some(p)).unwrap();
+
+        assert_eq!(fs::read_to_string(&dest).unwrap(), BODY);
+        assert_eq!(dest.metadata().unwrap().permissions().mode() & 0o777, 0o755);
+        let done = BODY.len() as u64;
+        assert_eq!(
+            last,
+            Some(Progress {
+                done,
+                total: Some(done)
+            })
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn wrong_hash_leaves_nothing() {
+        let dir = temp_dir("hash");
+        let result = download(
+            &serve(BODY.len()),
+            &"0".repeat(64),
+            &dir.join("program"),
+            &mut |_| {},
+        );
+
+        assert!(matches!(result, Err(Error::Checksum { .. })), "{result:?}");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn interrupted_download_leaves_nothing() {
+        let dir = temp_dir("interrupted");
+        let sha256 = hex(&Sha256::digest(BODY));
+        let result = download(
+            &serve(BODY.len() + 1),
+            &sha256,
+            &dir.join("program"),
+            &mut |_| {},
+        );
+
+        assert!(matches!(result, Err(Error::Download { .. })), "{result:?}");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn hex_is_lowercase_and_padded() {

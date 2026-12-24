@@ -7,11 +7,14 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tools_core::{Action, Context, Customization, Installer, Running, System};
 
 use crate::error::{Error, Result};
-use crate::lock;
+use crate::{lock, shortcut};
+
+/// Evento per il frontend: le personalizzazioni si sono attivate all'avvio
+const CHANGED_EVENT: &str = "customizations-changed";
 
 /// Una personalizzazione compilata nell'eseguibile
 pub(crate) struct Entry {
@@ -31,6 +34,11 @@ pub(crate) struct Registry {
     failed: Mutex<HashMap<&'static str, String>>,
     /// id -> conflitto segnalato da `start`, che non ha impedito l'attivazione
     conflicts: Mutex<HashMap<&'static str, String>>,
+    /// Preso mentre si attiva una personalizzazione; `true` quando l'app si
+    /// chiude: da lì non se ne attivano altre, che nessuno fermerebbe
+    closing: Mutex<bool>,
+    /// Occupato durante l'avvio, un'installazione o una rimozione: una alla volta
+    installing: tokio::sync::Mutex<()>,
 }
 
 impl Registry {
@@ -52,6 +60,8 @@ impl Registry {
             active: Mutex::default(),
             failed: Mutex::default(),
             conflicts: Mutex::default(),
+            closing: Mutex::default(),
+            installing: tokio::sync::Mutex::default(),
         }
     }
 }
@@ -129,6 +139,13 @@ pub(crate) fn installable(
     Ok((c, installer))
 }
 
+/// Prenota l'unica installazione o rimozione possibile alla volta, finché il
+/// risultato resta in vita. Il frontend blocca già i pulsanti, ma perde lo
+/// stato se la pagina si ricarica.
+pub(crate) fn begin_install(app: &AppHandle) -> Result<tokio::sync::MutexGuard<'_, ()>> {
+    registry(app).installing.try_lock().map_err(|_| Error::Busy)
+}
+
 /// Adatta al sistema e, se serve un programma, installata
 fn ready(ctx: &AppContext, entry: &Entry) -> bool {
     entry.missing.is_none()
@@ -138,8 +155,22 @@ fn ready(ctx: &AppContext, entry: &Entry) -> bool {
             .is_none_or(|i| i.is_installed(ctx))
 }
 
-/// All'avvio: attiva le personalizzazioni pronte, prima di registrare le scorciatoie
+/// All'avvio, in background per non ritardare la finestra: attiva le
+/// personalizzazioni pronte, poi registra le scorciatoie, che sono le loro
 pub(crate) fn start_all(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _installing = begin_install(&app);
+        activate_ready(&app);
+        if *lock(&registry(&app).closing) {
+            return;
+        }
+        shortcut::register(&app);
+        let _ = app.emit(CHANGED_EVENT, ());
+    });
+}
+
+fn activate_ready(app: &AppHandle) {
     let ctx = AppContext(app.clone());
     for entry in entries(app) {
         if ready(&ctx, entry) {
@@ -149,10 +180,11 @@ pub(crate) fn start_all(app: &AppHandle) {
 }
 
 fn activate(ctx: &AppContext, c: &'static dyn Customization) {
-    if is_active(&ctx.0, c.id()) {
+    let registry = registry(&ctx.0);
+    let closing = lock(&registry.closing);
+    if *closing || is_active(&ctx.0, c.id()) {
         return;
     }
-    let registry = registry(&ctx.0);
     lock(&registry.failed).remove(c.id());
     lock(&registry.conflicts).remove(c.id());
     match c.start(ctx) {
@@ -197,6 +229,8 @@ pub(crate) fn sync(app: &AppHandle, c: &'static dyn Customization) {
 
 /// Alla chiusura dell'app: ferma tutto ciò che le personalizzazioni hanno avviato
 pub(crate) fn stop_all(app: &AppHandle) {
+    // aspetta un'attivazione in corso, così ferma anche quella
+    *lock(&registry(app).closing) = true;
     let active = std::mem::take(&mut *lock(&registry(app).active));
     drop(active);
 }

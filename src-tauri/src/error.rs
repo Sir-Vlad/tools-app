@@ -12,6 +12,8 @@ pub enum Error {
     NotInstallable(&'static str),
     #[error("{name} non è adatta a questo sistema: {reason}")]
     Unsuitable { name: &'static str, reason: String },
+    #[error("Un'altra operazione è già in corso")]
+    Busy,
     #[error("Combinazione non valida")]
     InvalidShortcut,
     #[error("Combinazione già usata")]

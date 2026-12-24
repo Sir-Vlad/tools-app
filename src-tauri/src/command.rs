@@ -161,6 +161,7 @@ where
         + 'static,
 {
     let (c, installer) = customization::installable(&app, id)?;
+    let _installing = customization::begin_install(&app)?;
     let worker = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         customization::deactivate(&worker, c.id());

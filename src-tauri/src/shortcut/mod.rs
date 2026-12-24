@@ -12,7 +12,7 @@ use serde::Serialize;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Emitter, Runtime};
 use tauri_plugin_global_shortcut::Shortcut;
-use tools_core::{Action, Keys, Session};
+use tools_core::{Action, Context, Keys, Session};
 
 use crate::customization::{self, AppContext};
 use crate::error::{Error, Result};
@@ -41,6 +41,10 @@ fn execute(app: &AppHandle, action: &'static dyn Action) {
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = action.run(&ctx) {
             log::error!("{}: {e}", action.id());
+            // chi ha premuto i tasti non vede il log
+            if let Err(e) = ctx.notify(action.label(), &e.to_string()) {
+                log::error!("notifica: {e}");
+            }
         }
     });
 }
@@ -72,6 +76,7 @@ pub(crate) fn register(app: &AppHandle) {
         Backend::Portal => portal::start(app),
         Backend::None => log::warn!("{}", Error::Unavailable),
     }
+    let _ = app.emit(CHANGED_EVENT, ());
 }
 
 /// Scorciatoie di nuovo allineate alle personalizzazioni attive

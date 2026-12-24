@@ -23,10 +23,13 @@ seguire.
   - `failed`, l'errore di avvio, se c'è;
   - `conflicts`, i conflitti segnalati da `start`.
 - **Ciclo di vita.**
-  - All'avvio `start_all` attiva le personalizzazioni, poi l'app registra le
-    scorciatoie.
+  - All'avvio `start_all` attiva le personalizzazioni in background, per non
+    ritardare la finestra, poi registra le scorciatoie. Alla fine l'evento
+    `customizations-changed` aggiorna il frontend.
   - Dopo un'installazione o una rimozione `sync` attiva o disattiva.
   - Alla chiusura (`RunEvent::Exit`) `stop_all` lascia tutti i `Running`.
+    Prima aspetta l'attivazione in corso e blocca le successive: nessun server
+    resta acceso se si esce durante l'avvio.
 - **`Running = Box<dyn Send>`.** Ciò che una personalizzazione ha avviato si
   ferma nel suo `Drop`, per esempio il server di Vicinae con `SIGTERM`.
 - **Lock.** Il lock condiviso `lock()` recupera i `Mutex` avvelenati da un

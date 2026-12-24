@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint';
 import stylistic from '@stylistic/eslint-plugin';
 
 export default defineConfig([
-  globalIgnores(['dist/**', 'node_modules/**', 'src-tauri/**']),
+  globalIgnores(['dist/**', 'node_modules/**', 'src-tauri/**', 'target/**']),
   js.configs.recommended,
   tseslint.configs.recommended,
   pluginVue.configs['flat/recommended'],

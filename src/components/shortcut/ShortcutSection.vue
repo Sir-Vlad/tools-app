@@ -39,7 +39,8 @@ async function save(keys: string) {
 const labels = computed(() => {
   const toLabels = (trigger: string) => {
     if (!trigger) return ['Non assegnata'];
-    return shortcuts.backend === 'x11' ? shortcutLabels(trigger) : trigger.split('+');
+    // l'ultimo "+" può essere il tasto stesso: "Ctrl++"
+    return shortcuts.backend === 'x11' ? shortcutLabels(trigger) : trigger.split(/\+(?=.)/);
   };
   return new Map(actions.value.map(a => [a.name, toLabels(a.trigger)]));
 });

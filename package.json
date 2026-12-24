@@ -19,8 +19,6 @@
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-autostart": "~2.7.0",
-    "@tauri-apps/plugin-global-shortcut": "~2.4.1",
-    "@tauri-apps/plugin-opener": "^2.7.3",
     "@vue/devtools-api": "^8.2.1",
     "@vueuse/core": "^15.1.0",
     "class-variance-authority": "^0.7.1",
