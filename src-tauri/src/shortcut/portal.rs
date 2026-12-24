@@ -11,7 +11,7 @@
 //! riavviato) l'app la riapre da sola.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ashpd::desktop::global_shortcuts::{
@@ -25,17 +25,12 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut as HotKey};
 
 use crate::customization;
 use crate::error::{Error, Result};
+use crate::lock;
 use crate::shortcut::{CHANGED_EVENT, desktop_entry, execute, find, shortcut};
 
 /// Attesa tra un tentativo e l'altro di riaprire la sessione
 const RETRY_MIN: Duration = Duration::from_secs(1);
 const RETRY_MAX: Duration = Duration::from_secs(60);
-
-/// Un lock rimasto avvelenato da un panico non deve bloccare le scorciatoie:
-/// i dati protetti sono una semplice mappa, sempre coerente
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 /// Sessione aperta con il portale
 struct Portal {
@@ -97,6 +92,7 @@ fn requested(
     choice: Option<(&str, &str)>,
 ) -> Vec<NewShortcut> {
     customization::actions(app)
+        .into_iter()
         .filter(|a| Some(a.id()) != skip)
         .map(|a| {
             let trigger = match choice {
@@ -201,7 +197,7 @@ async fn run(app: &AppHandle) -> Result<()> {
     });
 
     // per le azioni già note il desktop tiene i tasti scelti in precedenza
-    if customization::actions(app).next().is_some() {
+    if !customization::actions(app).is_empty() {
         portal.bind(&requested(app, None, None)).await?;
     }
 
@@ -234,8 +230,22 @@ async fn run(app: &AppHandle) -> Result<()> {
 pub(crate) fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
     let current = current(app).map_or_else(HashMap::new, |p| lock(&p.triggers).clone());
     customization::actions(app)
+        .into_iter()
         .map(|a| (a.id(), current.get(a.id()).cloned().unwrap_or_default()))
         .collect()
+}
+
+/// Collega di nuovo le azioni attive, dopo che una personalizzazione si è
+/// attivata o disattivata: il desktop chiede conferma per quelle nuove.
+/// Se la sessione non è pronta lo farà lei quando si apre.
+pub(crate) async fn refresh(app: &AppHandle) {
+    let Some(portal) = current(app) else {
+        return;
+    };
+    let _changing = portal.changing.lock().await;
+    if let Err(e) = portal.bind(&requested(app, None, None)).await {
+        log::error!("portale GlobalShortcuts: {e}");
+    }
 }
 
 /// Cambia il tasto di un'azione con quello scelto nell'app (formato del plugin,

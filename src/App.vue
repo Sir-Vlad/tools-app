@@ -7,6 +7,7 @@ import {
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
@@ -15,22 +16,37 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar';
+import { customizationIcon } from '@/lib/customizationIcons';
+import CustomizationPage from '@/pages/CustomizationPage.vue';
 import GeneralPage from '@/pages/GeneralPage.vue';
+import { useCustomizations } from '@/store/customizationStore';
 
 interface Page {
   id: string;
   label: string;
+  /** sotto il titolo */
+  description?: string;
   icon: Component;
   component: Component;
+  props?: Record<string, unknown>;
 }
 
-// Le pagine delle personalizzazioni si aggiungeranno qui
-const pages: Page[] = [
-  { id: 'general', label: 'Generale', icon: Settings, component: GeneralPage },
-];
+const general: Page = { id: 'general', label: 'Generale', icon: Settings, component: GeneralPage };
 
-const currentId = ref(pages[0].id);
-const current = computed(() => pages.find(p => p.id === currentId.value) ?? pages[0]);
+const customizations = useCustomizations();
+
+/** una pagina per ogni personalizzazione compilata */
+const customizationPages = computed<Page[]>(() => customizations.customizations.map(c => ({
+  id: c.id,
+  label: c.name,
+  description: c.description,
+  icon: customizationIcon(c.id),
+  component: CustomizationPage,
+  props: { customization: c },
+})));
+
+const currentId = ref(general.id);
+const current = computed(() => customizationPages.value.find(p => p.id === currentId.value) ?? general);
 </script>
 
 <template>
@@ -46,7 +62,26 @@ const current = computed(() => pages.find(p => p.id === currentId.value) ?? page
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              <SidebarMenuItem v-for="page in pages" :key="page.id">
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  variant="pill"
+                  size="nav"
+                  :is-active="currentId === general.id"
+                  :tooltip="general.label"
+                  @click="currentId = general.id"
+                >
+                  <component :is="general.icon" />
+                  <span>{{ general.label }}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        <SidebarGroup v-if="customizationPages.length > 0">
+          <SidebarGroupLabel>Personalizzazioni</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem v-for="page in customizationPages" :key="page.id">
                 <SidebarMenuButton
                   variant="pill"
                   size="nav"
@@ -70,7 +105,10 @@ const current = computed(() => pages.find(p => p.id === currentId.value) ?? page
           <h1 class="text-[28px] font-semibold">
             {{ current.label }}
           </h1>
-          <component :is="current.component" />
+          <p v-if="current.description" class="mt-1 text-sm text-muted-foreground">
+            {{ current.description }}
+          </p>
+          <component :is="current.component" :key="current.id" v-bind="current.props" />
         </div>
       </div>
     </SidebarInset>

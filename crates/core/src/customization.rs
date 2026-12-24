@@ -1,4 +1,7 @@
+use std::path::PathBuf;
+
 use crate::error::Result;
+use crate::install::Installer;
 use crate::keys::Keys;
 use crate::requirements::Requirements;
 
@@ -10,7 +13,18 @@ pub trait Context: Send + Sync {
     /// # Errors
     /// Se il servizio delle notifiche non risponde
     fn notify(&self, title: &str, body: &str) -> Result<()>;
+
+    /// Cartella dei dati dell'app (`~/.local/share/<identifier>`): ciò che una
+    /// personalizzazione installa va in una sua sottocartella
+    ///
+    /// # Errors
+    /// Se la cartella non si può determinare
+    fn data_dir(&self) -> Result<PathBuf>;
 }
+
+/// Ciò che `Customization::start` lascia attivo: quando l'app lo lascia
+/// (disattivazione o chiusura) il suo `Drop` lo ferma
+pub type Running = Box<dyn Send>;
 
 /// Azione con scorciatoia da tastiera
 pub trait Action: Sync {
@@ -44,5 +58,20 @@ pub trait Customization: Sync {
     /// Azioni con scorciatoia
     fn actions(&self) -> &'static [&'static dyn Action] {
         &[]
+    }
+
+    /// Come si installa il programma che serve, se ne serve uno: finché non è
+    /// installato la personalizzazione resta inattiva
+    fn installer(&self) -> Option<&'static dyn Installer> {
+        None
+    }
+
+    /// Avvia ciò che deve restare attivo mentre l'app è aperta, per esempio un
+    /// server. Si chiama quando la personalizzazione diventa attiva.
+    ///
+    /// # Errors
+    /// Se l'avvio non riesce: la personalizzazione resta inattiva
+    fn start(&self, _ctx: &dyn Context) -> Result<Option<Running>> {
+        Ok(None)
     }
 }

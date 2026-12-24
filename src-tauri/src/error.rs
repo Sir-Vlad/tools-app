@@ -6,6 +6,12 @@ use serde::{Serialize, Serializer};
 pub enum Error {
     #[error("Azione sconosciuta: {0}")]
     UnknownAction(String),
+    #[error("Personalizzazione sconosciuta: {0}")]
+    UnknownCustomization(String),
+    #[error("{0} non ha niente da installare")]
+    NotInstallable(&'static str),
+    #[error("{name} non è adatta a questo sistema: {reason}")]
+    Unsuitable { name: &'static str, reason: String },
     #[error("Combinazione non valida")]
     InvalidShortcut,
     #[error("Combinazione già usata")]

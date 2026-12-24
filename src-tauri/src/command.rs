@@ -1,7 +1,8 @@
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
+use tools_core::{Customization, Installer};
 
-use crate::customization;
+use crate::customization::{self, AppContext};
 use crate::error::{Error, Result};
 use crate::shortcut::{self, Backend};
 
@@ -9,6 +10,8 @@ use crate::shortcut::{self, Backend};
 pub(crate) struct ShortcutInfo {
     /// id dell'azione
     name: &'static str,
+    /// id della personalizzazione a cui appartiene
+    customization: &'static str,
     label: &'static str,
     /// X11: formato del plugin (`shift+super+KeyC`);
     /// portale: descrizione del desktop (`Meta+Shift+C`), vuota se non assegnata
@@ -30,9 +33,11 @@ pub(crate) fn list_shortcuts(app: AppHandle) -> ShortcutList {
     let mut triggers = shortcut::triggers(&app);
     ShortcutList {
         backend: shortcut::backend(&app),
-        actions: customization::actions(&app)
-            .map(|a| ShortcutInfo {
+        actions: customization::owned_actions(&app)
+            .into_iter()
+            .map(|(customization, a)| ShortcutInfo {
                 name: a.id(),
+                customization,
                 label: a.label(),
                 trigger: triggers.remove(a.id()).unwrap_or_default(),
             })
@@ -65,6 +70,12 @@ pub(crate) struct CustomizationInfo {
     description: &'static str,
     /// Perché non è adatta a questo sistema; assente se lo è
     unavailable: Option<String>,
+    /// Ha le sue scorciatoie e ciò che ha avviato
+    active: bool,
+    /// Perché non si è attivata, se ci ha provato
+    error: Option<String>,
+    /// Assente se non c'è niente da installare
+    install: Option<InstallInfo>,
 }
 
 #[derive(Serialize)]
@@ -87,6 +98,7 @@ pub(crate) fn list_customizations(app: AppHandle) -> CustomizationList {
         .map(tools_core::Desktop::label)
         .collect::<Vec<_>>()
         .join(", ");
+    let ctx = AppContext(app.clone());
     CustomizationList {
         system: SystemInfo {
             distro: system.distro.name.clone(),
@@ -100,7 +112,86 @@ pub(crate) fn list_customizations(app: AppHandle) -> CustomizationList {
                 name: e.customization.name(),
                 description: e.customization.description(),
                 unavailable: e.missing.clone(),
+                active: customization::is_active(&app, e.customization.id()),
+                error: customization::start_error(&app, e.customization.id()),
+                install: e.customization.installer().map(|i| InstallInfo {
+                    installed: i.is_installed(&ctx),
+                    conflicts: i.conflicts(&ctx),
+                }),
             })
             .collect(),
     }
+}
+
+#[derive(Serialize)]
+pub(crate) struct InstallInfo {
+    /// la copia dell'app è installata
+    installed: bool,
+    /// altre installazioni nel sistema, solo segnalate
+    conflicts: Vec<String>,
+}
+
+/// Evento per il frontend: avanzamento di un download
+const INSTALL_PROGRESS_EVENT: &str = "install-progress";
+
+#[derive(Clone, Serialize)]
+struct InstallProgress {
+    id: &'static str,
+    done: u64,
+    total: Option<u64>,
+}
+
+/// Esegue un'operazione dell'installatore fuori dal thread dei comandi, con la
+/// personalizzazione disattivata, poi la riattiva se è pronta e riallinea le
+/// scorciatoie
+async fn install_step<F>(app: AppHandle, id: &str, step: F) -> Result<()>
+where
+    F: FnOnce(&'static dyn Customization, &dyn Installer, &AppContext) -> tools_core::Result<()>
+        + Send
+        + 'static,
+{
+    let (c, installer) = customization::installable(&app, id)?;
+    let worker = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        customization::deactivate(&worker, c.id());
+        let ctx = AppContext(worker.clone());
+        let result = step(c, installer, &ctx);
+        customization::sync(&worker, c);
+        result
+    })
+    .await?;
+    shortcut::refresh(&app).await;
+    Ok(result?)
+}
+
+/// Scarica e installa il programma nella cartella dei dati dell'app.
+/// L'avanzamento arriva con l'evento `install-progress`.
+#[tauri::command]
+pub(crate) async fn install_customization(app: AppHandle, id: String) -> Result<()> {
+    let emitter = app.clone();
+    install_step(app, &id, move |c, installer, ctx| {
+        // un evento per punto percentuale (o per MiB), non uno per blocco letto
+        let mut last = None;
+        installer.install(ctx, &mut |p| {
+            let step = p.total.map_or(p.done >> 20, |t| p.done * 100 / t.max(1));
+            if last != Some(step) {
+                last = Some(step);
+                let _ = emitter.emit(
+                    INSTALL_PROGRESS_EVENT,
+                    InstallProgress {
+                        id: c.id(),
+                        done: p.done,
+                        total: p.total,
+                    },
+                );
+            }
+        })
+    })
+    .await
+}
+
+/// Rimuove ciò che l'app ha installato nella sua cartella dei dati
+#[tauri::command]
+pub(crate) async fn uninstall_customization(app: AppHandle, id: String) -> Result<()> {
+    install_step(app, &id, |_, installer, ctx| installer.uninstall(ctx)).await
 }

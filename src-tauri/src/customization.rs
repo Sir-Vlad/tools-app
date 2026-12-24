@@ -1,8 +1,17 @@
 //! Registro delle personalizzazioni compilate (una feature di Cargo per
-//! ciascuna) e controllo dei loro requisiti sul sistema attuale.
+//! ciascuna), controllo dei loro requisiti e ciclo di vita: una
+//! personalizzazione adatta al sistema e installata è *attiva*, cioè ha le sue
+//! scorciatoie e ciò che `start` ha avviato, fino alla chiusura dell'app.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 use tauri::{AppHandle, Manager};
-use tools_core::{Action, Context, Customization, System};
+use tools_core::{Action, Context, Customization, Installer, Running, System};
+
+use crate::error::{Error, Result};
+use crate::lock;
 
 /// Una personalizzazione compilata nell'eseguibile
 pub(crate) struct Entry {
@@ -11,11 +20,15 @@ pub(crate) struct Entry {
     pub missing: Option<String>,
 }
 
-/// Stato dell'app: il sistema rilevato all'avvio e le personalizzazioni
-/// compilate, con l'esito del controllo dei requisiti
+/// Stato dell'app: il sistema rilevato all'avvio, le personalizzazioni
+/// compilate con l'esito del controllo dei requisiti, e quelle attive
 pub(crate) struct Registry {
     system: System,
     entries: Vec<Entry>,
+    /// id -> ciò che `start` ha lasciato attivo; lasciarlo lo ferma
+    active: Mutex<HashMap<&'static str, Option<Running>>>,
+    /// id -> perché l'ultimo `start` non è riuscito
+    failed: Mutex<HashMap<&'static str, String>>,
 }
 
 impl Registry {
@@ -31,7 +44,12 @@ impl Registry {
                 customization,
             })
             .collect();
-        Self { system, entries }
+        Self {
+            system,
+            entries,
+            active: Mutex::default(),
+            failed: Mutex::default(),
+        }
     }
 }
 
@@ -57,12 +75,114 @@ pub(crate) fn entries(app: &AppHandle) -> &[Entry] {
     &registry(app).entries
 }
 
-/// Azioni delle personalizzazioni adatte al sistema
-pub(crate) fn actions(app: &AppHandle) -> impl Iterator<Item = &'static dyn Action> + '_ {
+pub(crate) fn is_active(app: &AppHandle, id: &str) -> bool {
+    lock(&registry(app).active).contains_key(id)
+}
+
+/// Perché la personalizzazione non si è attivata, se ci ha provato
+pub(crate) fn start_error(app: &AppHandle, id: &str) -> Option<String> {
+    lock(&registry(app).failed).get(id).cloned()
+}
+
+/// Azioni delle personalizzazioni attive, con l'id della personalizzazione
+pub(crate) fn owned_actions(app: &AppHandle) -> Vec<(&'static str, &'static dyn Action)> {
     entries(app)
         .iter()
-        .filter(|e| e.missing.is_none())
-        .flat_map(|e| e.customization.actions().iter().copied())
+        .filter(|e| is_active(app, e.customization.id()))
+        .flat_map(|e| {
+            let c = e.customization;
+            c.actions().iter().map(move |&a| (c.id(), a))
+        })
+        .collect()
+}
+
+/// Azioni delle personalizzazioni attive
+pub(crate) fn actions(app: &AppHandle) -> Vec<&'static dyn Action> {
+    owned_actions(app).into_iter().map(|(_, a)| a).collect()
+}
+
+/// Personalizzazione con un programma da installare, adatta al sistema
+pub(crate) fn installable(
+    app: &AppHandle,
+    id: &str,
+) -> Result<(&'static dyn Customization, &'static dyn Installer)> {
+    let entry = entries(app)
+        .iter()
+        .find(|e| e.customization.id() == id)
+        .ok_or_else(|| Error::UnknownCustomization(id.into()))?;
+    let c = entry.customization;
+    if let Some(reason) = &entry.missing {
+        return Err(Error::Unsuitable {
+            name: c.name(),
+            reason: reason.clone(),
+        });
+    }
+    let installer = c.installer().ok_or(Error::NotInstallable(c.name()))?;
+    Ok((c, installer))
+}
+
+/// Adatta al sistema e, se serve un programma, installata
+fn ready(ctx: &AppContext, entry: &Entry) -> bool {
+    entry.missing.is_none()
+        && entry
+            .customization
+            .installer()
+            .is_none_or(|i| i.is_installed(ctx))
+}
+
+/// All'avvio: attiva le personalizzazioni pronte, prima di registrare le scorciatoie
+pub(crate) fn start_all(app: &AppHandle) {
+    let ctx = AppContext(app.clone());
+    for entry in entries(app) {
+        if ready(&ctx, entry) {
+            activate(&ctx, entry.customization);
+        }
+    }
+}
+
+fn activate(ctx: &AppContext, c: &'static dyn Customization) {
+    if is_active(&ctx.0, c.id()) {
+        return;
+    }
+    let registry = registry(&ctx.0);
+    match c.start(ctx) {
+        Ok(running) => {
+            lock(&registry.failed).remove(c.id());
+            lock(&registry.active).insert(c.id(), running);
+        }
+        Err(e) => {
+            log::error!("impossibile attivare {}: {e}", c.id());
+            lock(&registry.failed).insert(c.id(), e.to_string());
+        }
+    }
+}
+
+/// Ferma ciò che la personalizzazione ha avviato e toglie le sue azioni
+pub(crate) fn deactivate(app: &AppHandle, id: &str) {
+    lock(&registry(app).failed).remove(id);
+    let running = lock(&registry(app).active).remove(id);
+    // fermato fuori dal lock: può richiedere qualche secondo
+    drop(running);
+}
+
+/// Dopo un'installazione o una rimozione: attiva o disattiva secondo lo stato
+pub(crate) fn sync(app: &AppHandle, c: &'static dyn Customization) {
+    let ctx = AppContext(app.clone());
+    let ready = entries(app)
+        .iter()
+        .find(|e| e.customization.id() == c.id())
+        .is_some_and(|e| ready(&ctx, e));
+    if ready {
+        activate(&ctx, c);
+    } else {
+        deactivate(app, c.id());
+    }
+}
+
+/// Alla chiusura dell'app: ferma tutto ciò che le personalizzazioni hanno avviato
+pub(crate) fn stop_all(app: &AppHandle) {
+    let active = std::mem::take(&mut *lock(&registry(app).active));
+    drop(active);
 }
 
 /// `Context` delle personalizzazioni, sopra l'`AppHandle` di Tauri
@@ -78,6 +198,13 @@ impl Context for AppContext {
             .title(title)
             .body(body)
             .show()
+            .map_err(|e| tools_core::Error::Host(e.to_string()))
+    }
+
+    fn data_dir(&self) -> tools_core::Result<PathBuf> {
+        self.0
+            .path()
+            .app_data_dir()
             .map_err(|e| tools_core::Error::Host(e.to_string()))
     }
 }

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 
 export interface SystemInfo {
   distro: string;
@@ -14,6 +15,32 @@ export interface CustomizationInfo {
   description: string;
   /** perché non è adatta a questo sistema; null se lo è */
   unavailable: string | null;
+  /** ha le sue scorciatoie e ciò che ha avviato */
+  active: boolean;
+  /** perché non si è attivata, se ci ha provato */
+  error: string | null;
+  /** null se non c'è niente da installare */
+  install: InstallInfo | null;
+}
+
+export interface InstallInfo {
+  /** la copia dell'app è installata */
+  installed: boolean;
+  /** altre installazioni nel sistema, solo segnalate */
+  conflicts: string[];
+}
+
+export type InstallStep = 'install' | 'uninstall';
+
+const commands: Record<InstallStep, string> = {
+  install: 'install_customization',
+  uninstall: 'uninstall_customization',
+};
+
+interface InstallProgress {
+  id: string;
+  done: number;
+  total: number | null;
 }
 
 interface CustomizationList {
@@ -26,6 +53,10 @@ export const useCustomizations = defineStore('customizations', () => {
   const customizations = ref<CustomizationInfo[]>([]);
   const isLoading = ref<boolean>(false);
   const error = ref<string | null>(null);
+  /** personalizzazione con un'operazione in corso */
+  const busy = ref<string | null>(null);
+  /** percentuale del download in corso; null se la dimensione non è nota */
+  const progress = ref<number | null>(null);
 
   async function fetchCustomizations() {
     isLoading.value = true;
@@ -45,6 +76,31 @@ export const useCustomizations = defineStore('customizations', () => {
     }
   }
 
+  /** Installa o rimuove; l'errore resta in `error` */
+  async function runStep(step: InstallStep, id: string) {
+    busy.value = id;
+    progress.value = step === 'install' ? 0 : null;
+    let failure: string | null = null;
+    try {
+      await invoke(commands[step], { id });
+    }
+    catch (err) {
+      failure = String(err);
+      console.error(`Errore ${step} ${id}:`, err);
+    }
+    finally {
+      busy.value = null;
+      progress.value = null;
+      await fetchCustomizations();
+      error.value = failure;
+    }
+  }
+
+  listen<InstallProgress>('install-progress', ({ payload }) => {
+    if (payload.id === busy.value) {
+      progress.value = payload.total ? Math.round(payload.done * 100 / payload.total) : null;
+    }
+  });
   fetchCustomizations();
 
   return {
@@ -52,6 +108,9 @@ export const useCustomizations = defineStore('customizations', () => {
     customizations,
     isLoading,
     error,
+    busy,
+    progress,
     fetchCustomizations,
+    runStep,
   };
 });

@@ -4,12 +4,14 @@
 
 mod customization;
 mod error;
+mod install;
 mod keys;
 mod requirements;
 mod system;
 
-pub use customization::{Action, Context, Customization};
+pub use customization::{Action, Context, Customization, Running};
 pub use error::{Error, Result};
+pub use install::{Installer, Progress};
 pub use keys::{Code, Keys, Modifiers};
 pub use requirements::Requirements;
 pub use system::{Desktop, Distro, Session, System};

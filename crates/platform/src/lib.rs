@@ -3,6 +3,7 @@
 //! leggono all'avvio da file e variabili d'ambiente.
 
 mod desktop;
+mod download;
 mod os_release;
 mod program;
 mod session;
@@ -10,6 +11,7 @@ mod session;
 use tools_core::System;
 
 pub use desktop::desktops;
+pub use download::download;
 pub use os_release::distro;
 pub use program::find_program;
 pub use session::session;

@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
 tools-core.workspace = true
 tools-platform.workspace = true
 

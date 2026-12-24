@@ -1,11 +1,13 @@
 [package]
 name = "tools-platform"
-description = "Rilevamento del sistema: distro, desktop, sessione"
+description = "Sistema attuale (distro, desktop, sessione, programmi) e download"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
+sha2.workspace = true
 tools-core.workspace = true
+ureq.workspace = true
 
 [lints]
 workspace = true

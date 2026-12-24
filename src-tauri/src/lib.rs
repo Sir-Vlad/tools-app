@@ -8,8 +8,19 @@ mod error;
 mod shortcut;
 mod tray;
 
-use command::{list_customizations, list_shortcuts, set_shortcut};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use command::{
+    install_customization, list_customizations, list_shortcuts, set_shortcut,
+    uninstall_customization,
+};
 use tauri::Manager;
+
+/// Un lock rimasto avvelenato da un panico non deve bloccare l'app: i dati
+/// protetti sono semplici mappe, sempre coerenti
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 pub fn run() {
     drop_inherited_appimage_env();
@@ -33,13 +44,17 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
+            install_customization,
             list_customizations,
             list_shortcuts,
-            set_shortcut
+            set_shortcut,
+            uninstall_customization
         ])
         .setup(|app| {
             // prima di tutto: scorciatoie e comandi leggono il registro
             app.manage(customization::Registry::detect());
+            // le scorciatoie sono quelle delle personalizzazioni attive
+            customization::start_all(app.handle());
             tray::create(app.handle())?;
             // la finestra parte nascosta: all'avvio con il sistema resta la sola icona
             if !std::env::args().any(|a| a == tray::AUTOSTART_ARG) {
@@ -61,6 +76,7 @@ pub fn run() {
         Ok(app) => app.run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 shortcut::unregister(app);
+                customization::stop_all(app);
             }
         }),
         // il log non c'è ancora: resta l'uscita d'errore

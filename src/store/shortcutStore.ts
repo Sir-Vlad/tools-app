@@ -9,6 +9,8 @@ export type ShortcutBackend = 'x11' | 'portal' | 'none';
 export interface ShortcutInfo {
   /** id dell'azione */
   name: string;
+  /** id della personalizzazione a cui appartiene */
+  customization: string;
   label: string;
   /** x11: "shift+super+KeyC"; portal: descrizione del desktop, vuota se non assegnata */
   trigger: string;

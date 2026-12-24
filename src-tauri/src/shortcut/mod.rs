@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 use tauri::plugin::TauriPlugin;
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Emitter, Runtime};
 use tauri_plugin_global_shortcut::Shortcut;
 use tools_core::{Action, Keys, Session};
 
@@ -31,6 +31,7 @@ fn shortcut(keys: Keys) -> Shortcut {
 
 fn find(app: &AppHandle, id: &str) -> Result<&'static dyn Action> {
     customization::actions(app)
+        .into_iter()
         .find(|a| a.id() == id)
         .ok_or_else(|| Error::UnknownAction(id.into()))
 }
@@ -71,6 +72,16 @@ pub(crate) fn register(app: &AppHandle) {
         Backend::Portal => portal::start(app),
         Backend::None => log::warn!("{}", Error::Unavailable),
     }
+}
+
+/// Scorciatoie di nuovo allineate alle personalizzazioni attive
+pub(crate) async fn refresh(app: &AppHandle) {
+    match backend(app) {
+        Backend::X11 => x11::refresh(app),
+        Backend::Portal => portal::refresh(app).await,
+        Backend::None => {}
+    }
+    let _ = app.emit(CHANGED_EVENT, ());
 }
 
 /// Annulla alla chiusura dell'app ciò che `register` ha lasciato sul sistema

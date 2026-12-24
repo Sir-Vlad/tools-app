@@ -9,6 +9,15 @@ pub enum Error {
         program: &'static str,
         reason: String,
     },
+    /// Download non riuscito
+    #[error("download di {url}: {reason}")]
+    Download { url: String, reason: String },
+    /// Il file scaricato non è quello atteso
+    #[error("il file scaricato da {url} non corrisponde: SHA-256 {actual}")]
+    Checksum { url: String, actual: String },
+    /// Qualcosa fuori dall'app lo impedisce; l'app non lo tocca
+    #[error("{0}")]
+    Conflict(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

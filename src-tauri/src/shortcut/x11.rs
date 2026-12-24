@@ -68,10 +68,20 @@ pub(crate) fn register(app: &AppHandle) {
     }
 }
 
+/// Registra di nuovo le azioni attive, dopo che una personalizzazione si è
+/// attivata o disattivata
+pub(crate) fn refresh(app: &AppHandle) {
+    if let Err(e) = app.global_shortcut().unregister_all() {
+        log::error!("impossibile togliere le scorciatoie: {e}");
+    }
+    register(app);
+}
+
 /// Combinazione attuale di ogni azione, nel formato del plugin
 pub(crate) fn triggers(app: &AppHandle) -> HashMap<&'static str, String> {
     let map = load(app);
     customization::actions(app)
+        .into_iter()
         .map(|a| (a.id(), keys_for(&map, a).into_string()))
         .collect()
 }
@@ -87,7 +97,10 @@ pub(crate) fn set(app: &AppHandle, id: &str, keys: &str) -> Result<()> {
     if new == old {
         return Ok(());
     }
-    if customization::actions(app).any(|a| a.id() != action.id() && keys_for(&map, a) == new) {
+    if customization::actions(app)
+        .into_iter()
+        .any(|a| a.id() != action.id() && keys_for(&map, a) == new)
+    {
         return Err(Error::ShortcutInUse);
     }
 
