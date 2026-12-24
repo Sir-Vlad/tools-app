@@ -4124,7 +4124,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tools-app"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "ashpd",
  "futures-util",
@@ -4148,7 +4148,7 @@ dependencies = [
 
 [[package]]
 name = "tools-core"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "keyboard-types 0.7.0",
  "thiserror 2.0.21",
@@ -4156,7 +4156,7 @@ dependencies = [
 
 [[package]]
 name = "tools-platform"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "sha2",
  "tools-core",
@@ -4165,7 +4165,7 @@ dependencies = [
 
 [[package]]
 name = "tools-vicinae-launcher"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "rustix",
  "tools-core",
