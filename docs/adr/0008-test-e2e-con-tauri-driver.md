@@ -27,8 +27,7 @@ CDP.
 ## Conseguenze
 
 - Prima dei test serve una build di debug con il frontend incluso
-  (`pnpm tauri build --debug --no-bundle`).
-- Su Wayland le scorciatoie non si possono provare: con le cartelle temporanee
-  il portale non trova il file `.desktop` dell'app.
-- Prima di lanciarli bisogna chiudere tools-app, perché consente una sola
-  istanza.
+  (`pnpm build:e2e`), con un id di test diverso da quello dell'app.
+- Su Wayland i test registrano la versione di test al portale: scrivono il suo
+  file `.desktop` nelle cartelle vere dell'utente e la sua scorciatoia in KDE,
+  e alla fine li tolgono. Le scorciatoie dell'app normale non si toccano.

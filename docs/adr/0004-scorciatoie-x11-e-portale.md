@@ -22,6 +22,9 @@ sistema no.
     riprova.
   - Per cambiare un tasto l'app scollega l'azione e la ricollega con il tasto
     scelto. KDE chiede conferma.
+  - Mentre il desktop chiede conferma la sessione è già disponibile: gli altri
+    cambi aspettano la risposta e poi ricollegano le azioni aggiornate. Se la
+    conferma si annulla, l'app non la ripropone da sola.
   - Se la sessione del portale si chiude, l'app la riapre con un ritardo
     crescente, da 1 a 60 secondi.
 - I tasti predefiniti sono tipizzati, `Keys { mods, code }` con

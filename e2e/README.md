@@ -25,15 +25,16 @@ Selenium, quindi non aggiunge dipendenze npm.
 ## Come si lanciano
 
 ```sh
-pnpm tauri build --debug --no-bundle   # l'app di debug con il frontend incluso
-pnpm test:e2e                          # tsc -p e2e, poi node --test
+pnpm build:e2e   # l'app di debug con il frontend incluso e l'id di test
+pnpm test:e2e    # tsc -p e2e, poi node --test
 ```
 
-- **Build di debug**: `--debug --no-bundle` crea `target/debug/tools-app` con
+- **Build di test**: `build:e2e` crea `target/debug/tools-app` con
   il frontend dentro. Un `cargo build` semplice non basta, perché quella build
   cerca il server di Vite su `localhost:1420`.
-- **Chiudi tools-app prima di lanciarli**: l'app consente una sola istanza.
-  Se un'altra copia è già aperta, quella del test passa la mano e si chiude.
+- **Id di test**: la build usa `io.github.sirvlad.tools-app-test`. È un'app
+  diversa da quella normale, che può restare aperta. Per la build normale
+  rilancia poi `pnpm tauri build`.
 - **Nessuna scorciatoia di troppo**: i test registrano le scorciatoie come
   l'app normale, ma solo per la loro durata.
 
@@ -48,20 +49,25 @@ I conflitti con ciò che c'è fuori dall'app (un altro `vicinae` nel `PATH`,
 un server già attivo) si segnalano soltanto: Vicinae resta "Attiva" anche
 così, e i test lo verificano.
 
+## Scorciatoie su Wayland
+
+Il portale cerca il file `.desktop` nelle cartelle vere dell'utente, non in
+quelle temporanee. `portal.ts` ci scrive quello della versione di test e lo
+toglie alla fine. In KDE registra anche la scorciatoia con
+Meta+Ctrl+Alt+Shift+F12, così non compare la richiesta di conferma; poi la
+toglie. Su altri desktop Wayland la conferma va data a mano.
+
 ## Limiti
 
-- **Scorciatoie su Wayland**: con le cartelle temporanee il portale non trova
-  il file `.desktop` dell'app, perché lo cerca nelle cartelle vere dell'utente.
-  La registrazione fallisce con "App info not found" e le scorciatoie non
-  vengono registrate. Il test controlla quindi che la scorciatoia compaia
-  nell'elenco, non che il tasto funzioni.
+- **Conferma di KDE**: i test non provano la finestra di conferma né la
+  pressione dei tasti, solo che il portale assegni la combinazione.
 - **Elementi dati per invisibili**: WebKitWebDriver considera non visibili, e
   con testo vuoto, gli elementi con `line-clamp` o `overflow: hidden`, come i
   titoli degli avvisi e i badge, anche quando si vedono (lo confermano gli
   screenshot). Gli avvisi si cercano dal loro contenitore
   (`data-slot="alert"`), i badge dalla loro presenza nel DOM (`exists`).
 - **Log dell'app**: il log del test finisce nella cartella temporanea
-  (`<XDG_DATA_HOME>/io.github.sirvlad.tools-app/logs/`), che viene cancellata
+  (`<XDG_DATA_HOME>/io.github.sirvlad.tools-app-test/logs/`), che viene cancellata
   alla fine.
 
 ## Cosa provano
@@ -74,13 +80,14 @@ così, e i test lo verificano.
   - l'installazione scarica davvero da GitHub circa 100 MB, con la barra di
     avanzamento;
   - alla fine Vicinae è "Attiva", anche se c'è un altro server;
-  - compare la scorciatoia;
+  - compare la scorciatoia e, su Wayland, il portale le assegna i tasti;
   - "Rimuovi" riporta allo stato iniziale.
 
 ## File
 
 - `webdriver.ts`: il client WebDriver minimo (sessione, ricerca per XPath,
   clic, testo, attese).
+- `portal.ts`: registra la versione di test al portale e la toglie.
 - `app.test.ts`: i test, con `node:test`.
 - `tsconfig.json`: i tipi si controllano con `tsc -p e2e`; Node poi li toglie
   senza compilare.

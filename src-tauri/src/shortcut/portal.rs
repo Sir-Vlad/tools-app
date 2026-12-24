@@ -196,19 +196,41 @@ async fn run(app: &AppHandle) -> Result<()> {
         session,
     });
 
-    // per le azioni già note il desktop tiene i tasti scelti in precedenza
-    if !customization::actions(app).is_empty() {
-        portal.bind(&requested(app, None, None)).await?;
-    }
-
     let mut activated = portal.proxy.receive_activated().await?;
     let mut changed = portal.proxy.receive_shortcuts_changed().await?;
     let mut closed = portal.session.receive_closed().await?;
 
+    // La sessione è già disponibile mentre il desktop chiede conferma: chi
+    // cambia le azioni intanto (`refresh`, `set`) aspetta il suo turno e poi
+    // le ricollega aggiornate
+    let changing = portal.changing.lock().await;
     set_current(app, Some(Arc::clone(&portal)));
+    let first = async {
+        let _changing = changing;
+        // per le azioni già note il desktop tiene i tasti scelti in precedenza
+        let shortcuts = requested(app, None, None);
+        if shortcuts.is_empty() {
+            return Ok(());
+        }
+        portal.bind(&shortcuts).await
+    };
+    tokio::pin!(first);
+    let mut bound = false;
 
     loop {
         tokio::select! {
+            result = &mut first, if !bound => {
+                bound = true;
+                match result {
+                    // riaprire la sessione ripeterebbe subito la domanda: i
+                    // tasti si possono ancora scegliere nell'app
+                    Err(Error::Portal(ashpd::Error::Response(e))) => {
+                        log::warn!("portale GlobalShortcuts: scorciatoie non confermate: {e}");
+                    }
+                    result => result?,
+                }
+                let _ = app.emit(CHANGED_EVENT, ());
+            }
             Some(event) = activated.next() => {
                 if let Ok(action) = find(app, event.shortcut_id()) {
                     execute(app, action);

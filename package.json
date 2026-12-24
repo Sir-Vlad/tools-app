@@ -12,6 +12,7 @@
     "tauri:build": "tauri build",
     "lint": "eslint .",
     "lint:fix": "eslint --fix",
+    "build:e2e": "tauri build --debug --no-bundle --config '{\"identifier\":\"io.github.sirvlad.tools-app-test\"}'",
     "test:e2e": "tsc -p e2e && node --test --test-concurrency=1 e2e/*.test.ts"
   },
   "dependencies": {

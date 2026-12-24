@@ -2,7 +2,7 @@
 // L'app gira con cartelle di dati e configurazione temporanee: parte da
 // un sistema pulito e non tocca quelle dell'utente.
 //
-//   pnpm tauri build --debug --no-bundle && pnpm test:e2e
+//   pnpm build:e2e && pnpm test:e2e
 
 import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
@@ -12,6 +12,7 @@ import { env } from 'node:process';
 import { join, resolve } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { register, unregister, usesPortal } from './portal.ts';
 import { button, Session } from './webdriver.ts';
 
 const APP = resolve(import.meta.dirname, '../target/debug/tools-app');
@@ -56,6 +57,7 @@ async function waitForDriver(): Promise<void> {
 
 before(async () => {
   home = mkdtempSync(join(tmpdir(), 'tools-app-e2e-'));
+  register(APP);
   driver = spawn('tauri-driver', ['--port', String(PORT)], {
     stdio: ['ignore', 'inherit', 'inherit'],
     env: {
@@ -73,6 +75,7 @@ after(async () => {
     // l'app può essersi già chiusa
   });
   driver?.kill();
+  unregister();
   if (home) rmSync(home, { recursive: true, force: true });
 });
 
@@ -117,6 +120,10 @@ describe('installazione di Vicinae', () => {
 
   test('attiva, compare la scorciatoia', async () => {
     await app().find('//*[normalize-space()=\'Ricerca globale\']', 30_000);
+  });
+
+  test('su Wayland il portale le assegna i tasti', { skip: !usesPortal }, async () => {
+    await app().find('//kbd[normalize-space()=\'F12\']', 30_000);
   });
 
   test('rimuovere torna allo stato pulito', { timeout: 60_000 }, async () => {
