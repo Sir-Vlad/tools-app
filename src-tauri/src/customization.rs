@@ -69,6 +69,8 @@ impl Registry {
 /// Le personalizzazioni incluse dalle feature
 fn compiled() -> Vec<&'static dyn Customization> {
     vec![
+        #[cfg(feature = "cinema-mode")]
+        &tools_cinema_mode::CinemaMode,
         #[cfg(feature = "vicinae-launcher")]
         &tools_vicinae_launcher::VicinaeLauncher,
     ]

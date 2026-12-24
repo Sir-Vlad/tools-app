@@ -2,6 +2,8 @@
 #[cfg(not(target_os = "linux"))]
 compile_error!("tools-app supporta solo Linux");
 
+#[cfg(feature = "cinema-mode")]
+mod cinema;
 mod command;
 mod customization;
 mod error;
@@ -45,6 +47,16 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            #[cfg(feature = "cinema-mode")]
+            cinema::cinema_state,
+            #[cfg(feature = "cinema-mode")]
+            cinema::cinema_toggle,
+            #[cfg(feature = "cinema-mode")]
+            cinema::cinema_set_screen,
+            #[cfg(feature = "cinema-mode")]
+            cinema::cinema_apps,
+            #[cfg(feature = "cinema-mode")]
+            cinema::cinema_set_app,
             update::available_update,
             update::install_update,
             install_customization,
@@ -61,6 +73,8 @@ pub fn run() {
             if !std::env::args().any(|a| a == tray::AUTOSTART_ARG) {
                 tray::show(app.handle());
             }
+            #[cfg(feature = "cinema-mode")]
+            cinema::emit_changes(app.handle());
             customization::start_all(app.handle());
             update::check(app.handle());
             exit_on_signals(app.handle());

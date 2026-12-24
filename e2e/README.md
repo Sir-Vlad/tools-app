@@ -53,8 +53,8 @@ così, e i test lo verificano.
 
 Il portale cerca il file `.desktop` nelle cartelle vere dell'utente, non in
 quelle temporanee. `portal.ts` ci scrive quello della versione di test e lo
-toglie alla fine. In KDE registra anche la scorciatoia con
-Meta+Ctrl+Alt+Shift+F12, così non compare la richiesta di conferma; poi la
+toglie alla fine. In KDE registra anche le scorciatoie con
+Meta+Ctrl+Alt+Shift+F11 e F12, così non compare la richiesta di conferma; poi le
 toglie. Su altri desktop Wayland la conferma va data a mano.
 
 ## Limiti

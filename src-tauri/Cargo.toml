@@ -26,6 +26,7 @@ log.workspace = true
 thiserror.workspace = true
 tools-core.workspace = true
 tools-platform.workspace = true
+tools-cinema-mode = { workspace = true, optional = true }
 tools-vicinae-launcher = { workspace = true, optional = true }
 
 
@@ -42,7 +43,8 @@ futures-util = { version = "0.3", default-features = false }
 [features]
 default = ["kubuntu"]
 # profilo: le personalizzazioni incluse nell'eseguibile
-kubuntu = ["vicinae-launcher"]
+kubuntu = ["cinema-mode", "vicinae-launcher"]
+cinema-mode = ["dep:tools-cinema-mode"]
 vicinae-launcher = ["dep:tools-vicinae-launcher"]
 
 [lints]

@@ -15,6 +15,7 @@ si mette lo stato "Sostituita da NNNN".
 | [0007](0007-componenti-shadcn-modificati.md) | Solo componenti shadcn-vue; quelli modificati non si sovrascrivono | Accettata |
 | [0008](0008-test-e2e-con-tauri-driver.md) | Test end-to-end con tauri-driver e un client WebDriver in TypeScript | Accettata |
 | [0009](0009-branch-release-e-nuove-versioni.md) | Branch, release con tag e avviso di nuove versioni | Accettata |
+| [0010](0010-cinema-mode.md) | Cinema mode con layer-shell e inibizioni D-Bus | Accettata |
 
 ## Modello
 

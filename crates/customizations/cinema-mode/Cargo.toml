@@ -1,0 +1,18 @@
+[package]
+name = "tools-cinema-mode"
+description = "Schermi oscurati, notifiche e blocco sospesi durante un film"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+log.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop"] }
+tools-core.workspace = true
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[lints]
+workspace = true

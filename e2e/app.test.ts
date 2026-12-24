@@ -95,6 +95,26 @@ describe('navigazione', () => {
   });
 });
 
+describe('cinema mode', { skip: !usesPortal && 'solo KDE su Wayland' }, () => {
+  test('si accende e si spegne dalla pagina', async () => {
+    await app().click(button('Cinema mode'));
+    await app().click(button('Accendi'), 30_000);
+    await app().click(button('Spegni'));
+    await app().find(button('Accendi'));
+    assert.equal(await app().visible(alert('Errore')), false);
+  });
+
+  test('elenca gli schermi collegati', async () => {
+    await app().find('//button[@data-slot=\'toggle\'][starts-with(@aria-label, \'Oscura \')]');
+  });
+
+  // i test di Vicinae partono dalla sua pagina
+  test('si torna a Vicinae', async () => {
+    await app().click(button(VICINAE));
+    assert.equal(await app().text('//h1'), VICINAE);
+  });
+});
+
 describe('installazione di Vicinae', () => {
   test('su un sistema pulito va installato e non ha scorciatoie', async () => {
     await app().find(button('Installa'));

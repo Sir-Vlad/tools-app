@@ -14,6 +14,7 @@ log = "0.4"
 sha2 = "0.11"
 thiserror = "2"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+tools-cinema-mode = { path = "crates/customizations/cinema-mode" }
 tools-core = { path = "crates/core" }
 tools-platform = { path = "crates/platform" }
 tools-vicinae-launcher = { path = "crates/customizations/vicinae-launcher" }

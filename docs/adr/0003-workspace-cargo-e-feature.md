@@ -20,7 +20,7 @@ all'avvio se il sistema le supporta.
   l'app.
 - Le feature di `src-tauri` decidono quali personalizzazioni includere. I
   profili prendono il nome dalla distro: `default = ["kubuntu"]`,
-  `kubuntu = ["vicinae-launcher"]`.
+  `kubuntu = ["cinema-mode", "vicinae-launcher"]`.
 - All'avvio `tools-platform::detect()` legge la distro da `os-release`, il
   desktop da `XDG_CURRENT_DESKTOP` e la sessione da `XDG_SESSION_TYPE`. Ogni
   personalizzazione dichiara i suoi `Requirements`.

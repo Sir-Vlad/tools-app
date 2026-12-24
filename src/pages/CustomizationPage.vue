@@ -2,6 +2,7 @@
 import type { CustomizationInfo } from '@/store/customizationStore';
 import { CircleAlert, TriangleAlert } from '@lucide/vue';
 import { computed } from 'vue';
+import CinemaSection from '@/components/cinema/CinemaSection.vue';
 import CustomizationItem from '@/components/customization/CustomizationItem.vue';
 import ShortcutSection from '@/components/shortcut/ShortcutSection.vue';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -26,7 +27,8 @@ const emptyText = computed(() => {
 </script>
 
 <template>
-  <h2 class="mt-6 mb-2 text-sm font-semibold">
+  <CinemaSection v-if="customization.id === 'cinema-mode' && customization.active" />
+  <h2 v-else class="mt-6 mb-2 text-sm font-semibold">
     Stato
   </h2>
   <ItemGroup class="gap-1">
@@ -50,6 +52,7 @@ const emptyText = computed(() => {
       </AlertDescription>
     </Alert>
     <CustomizationItem
+      v-if="customization.id !== 'cinema-mode' || !customization.active"
       :customization="customization"
       :busy="busy"
       :progress="busy ? customizations.progress : null"
