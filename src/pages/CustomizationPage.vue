@@ -14,7 +14,7 @@ const props = defineProps<{
 
 const customizations = useCustomizations();
 const busy = computed(() => customizations.busy === props.customization.id);
-const conflicts = computed(() => props.customization.install?.conflicts ?? []);
+const conflicts = computed(() => props.customization.conflicts);
 
 const emptyText = computed(() => {
   const c = props.customization;

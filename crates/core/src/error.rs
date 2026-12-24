@@ -15,7 +15,8 @@ pub enum Error {
     /// Il file scaricato non è quello atteso
     #[error("il file scaricato da {url} non corrisponde: SHA-256 {actual}")]
     Checksum { url: String, actual: String },
-    /// Qualcosa fuori dall'app lo impedisce; l'app non lo tocca
+    /// Qualcosa fuori dall'app potrebbe entrare in conflitto. Non blocca:
+    /// l'app lo segnala, non lo tocca e va avanti
     #[error("{0}")]
     Conflict(String),
     #[error(transparent)]

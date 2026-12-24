@@ -74,6 +74,8 @@ pub(crate) struct CustomizationInfo {
     active: bool,
     /// Perché non si è attivata, se ci ha provato
     error: Option<String>,
+    /// Possibili conflitti con ciò che c'è fuori dall'app: solo segnalati
+    conflicts: Vec<String>,
     /// Assente se non c'è niente da installare
     install: Option<InstallInfo>,
 }
@@ -114,9 +116,15 @@ pub(crate) fn list_customizations(app: AppHandle) -> CustomizationList {
                 unavailable: e.missing.clone(),
                 active: customization::is_active(&app, e.customization.id()),
                 error: customization::start_error(&app, e.customization.id()),
+                conflicts: e
+                    .customization
+                    .installer()
+                    .map_or_else(Vec::new, |i| i.conflicts(&ctx))
+                    .into_iter()
+                    .chain(customization::start_conflict(&app, e.customization.id()))
+                    .collect(),
                 install: e.customization.installer().map(|i| InstallInfo {
                     installed: i.is_installed(&ctx),
-                    conflicts: i.conflicts(&ctx),
                 }),
             })
             .collect(),
@@ -127,8 +135,6 @@ pub(crate) fn list_customizations(app: AppHandle) -> CustomizationList {
 pub(crate) struct InstallInfo {
     /// la copia dell'app è installata
     installed: bool,
-    /// altre installazioni nel sistema, solo segnalate
-    conflicts: Vec<String>,
 }
 
 /// Evento per il frontend: avanzamento di un download

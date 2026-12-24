@@ -23,10 +23,13 @@ fn command(program: &Path, arg: &str) -> Command {
 }
 
 pub(crate) fn start(program: &Path) -> Result<Option<Running>> {
-    // un server avviato da altri: l'app non lo usa e non lo ferma
+    // un server avviato da altri: l'app non lo ferma e non ne avvia un altro;
+    // la scorciatoia funziona con quello, e il conflitto si segnala
     if command(program, "ping").status().is_ok_and(|s| s.success()) {
         return Err(Error::Conflict(
-            "Un altro server di Vicinae è già attivo: chiudilo perché parta quello di Tools".into(),
+            "Un altro server di Vicinae è già attivo: Tools non avvia il suo e la \
+             scorciatoia apre la finestra di quello"
+                .into(),
         ));
     }
     let child = command(program, "server").spawn()?;

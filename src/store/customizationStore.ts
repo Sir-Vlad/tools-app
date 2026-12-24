@@ -19,6 +19,8 @@ export interface CustomizationInfo {
   active: boolean;
   /** perché non si è attivata, se ci ha provato */
   error: string | null;
+  /** possibili conflitti con ciò che c'è fuori dall'app: solo segnalati */
+  conflicts: string[];
   /** null se non c'è niente da installare */
   install: InstallInfo | null;
 }
@@ -26,8 +28,6 @@ export interface CustomizationInfo {
 export interface InstallInfo {
   /** la copia dell'app è installata */
   installed: boolean;
-  /** altre installazioni nel sistema, solo segnalate */
-  conflicts: string[];
 }
 
 export type InstallStep = 'install' | 'uninstall';

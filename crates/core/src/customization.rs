@@ -70,7 +70,8 @@ pub trait Customization: Sync {
     /// server. Si chiama quando la personalizzazione diventa attiva.
     ///
     /// # Errors
-    /// Se l'avvio non riesce: la personalizzazione resta inattiva
+    /// Se l'avvio non riesce la personalizzazione resta inattiva, tranne con
+    /// `Error::Conflict`: allora resta attiva e il conflitto viene segnalato
     fn start(&self, _ctx: &dyn Context) -> Result<Option<Running>> {
         Ok(None)
     }

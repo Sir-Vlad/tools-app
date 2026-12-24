@@ -29,6 +29,8 @@ pub(crate) struct Registry {
     active: Mutex<HashMap<&'static str, Option<Running>>>,
     /// id -> perché l'ultimo `start` non è riuscito
     failed: Mutex<HashMap<&'static str, String>>,
+    /// id -> conflitto segnalato da `start`, che non ha impedito l'attivazione
+    conflicts: Mutex<HashMap<&'static str, String>>,
 }
 
 impl Registry {
@@ -49,6 +51,7 @@ impl Registry {
             entries,
             active: Mutex::default(),
             failed: Mutex::default(),
+            conflicts: Mutex::default(),
         }
     }
 }
@@ -82,6 +85,11 @@ pub(crate) fn is_active(app: &AppHandle, id: &str) -> bool {
 /// Perché la personalizzazione non si è attivata, se ci ha provato
 pub(crate) fn start_error(app: &AppHandle, id: &str) -> Option<String> {
     lock(&registry(app).failed).get(id).cloned()
+}
+
+/// Conflitto segnalato all'attivazione, che non l'ha impedita
+pub(crate) fn start_conflict(app: &AppHandle, id: &str) -> Option<String> {
+    lock(&registry(app).conflicts).get(id).cloned()
 }
 
 /// Azioni delle personalizzazioni attive, con l'id della personalizzazione
@@ -145,10 +153,17 @@ fn activate(ctx: &AppContext, c: &'static dyn Customization) {
         return;
     }
     let registry = registry(&ctx.0);
+    lock(&registry.failed).remove(c.id());
+    lock(&registry.conflicts).remove(c.id());
     match c.start(ctx) {
         Ok(running) => {
-            lock(&registry.failed).remove(c.id());
             lock(&registry.active).insert(c.id(), running);
+        }
+        // un conflitto si segnala soltanto: la personalizzazione resta attiva
+        Err(tools_core::Error::Conflict(conflict)) => {
+            log::warn!("{}: {conflict}", c.id());
+            lock(&registry.conflicts).insert(c.id(), conflict);
+            lock(&registry.active).insert(c.id(), None);
         }
         Err(e) => {
             log::error!("impossibile attivare {}: {e}", c.id());
@@ -160,6 +175,7 @@ fn activate(ctx: &AppContext, c: &'static dyn Customization) {
 /// Ferma ciò che la personalizzazione ha avviato e toglie le sue azioni
 pub(crate) fn deactivate(app: &AppHandle, id: &str) {
     lock(&registry(app).failed).remove(id);
+    lock(&registry(app).conflicts).remove(id);
     let running = lock(&registry(app).active).remove(id);
     // fermato fuori dal lock: può richiedere qualche secondo
     drop(running);
