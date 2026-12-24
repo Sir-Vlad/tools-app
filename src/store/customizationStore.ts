@@ -98,7 +98,8 @@ export const useCustomizations = defineStore('customizations', () => {
 
   listen<InstallProgress>('install-progress', ({ payload }) => {
     if (payload.id === busy.value) {
-      progress.value = payload.total ? Math.round(payload.done * 100 / payload.total) : null;
+      // senza arrotondare: la barra si muove in modo continuo
+      progress.value = payload.total ? payload.done * 100 / payload.total : null;
     }
   });
   fetchCustomizations();

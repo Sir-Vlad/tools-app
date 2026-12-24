@@ -140,6 +140,10 @@ pub(crate) struct InstallInfo {
 /// Evento per il frontend: avanzamento di un download
 const INSTALL_PROGRESS_EVENT: &str = "install-progress";
 
+/// Ogni quanto si manda l'avanzamento: la barra del frontend si anima per
+/// lo stesso tempo, così un tratto si collega al successivo
+const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+
 #[derive(Clone, Serialize)]
 struct InstallProgress {
     id: &'static str,
@@ -176,12 +180,12 @@ where
 pub(crate) async fn install_customization(app: AppHandle, id: String) -> Result<()> {
     let emitter = app.clone();
     install_step(app, &id, move |c, installer, ctx| {
-        // un evento per punto percentuale (o per MiB), non uno per blocco letto
-        let mut last = None;
+        // un evento ogni PROGRESS_INTERVAL, più l'ultimo, non uno per blocco letto
+        let mut last: Option<std::time::Instant> = None;
         installer.install(ctx, &mut |p| {
-            let step = p.total.map_or(p.done >> 20, |t| p.done * 100 / t.max(1));
-            if last != Some(step) {
-                last = Some(step);
+            let finished = p.total == Some(p.done);
+            if finished || last.is_none_or(|t| t.elapsed() >= PROGRESS_INTERVAL) {
+                last = Some(std::time::Instant::now());
                 let _ = emitter.emit(
                     INSTALL_PROGRESS_EVENT,
                     InstallProgress {
