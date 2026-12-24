@@ -38,8 +38,8 @@ impl Registry {
 /// Le personalizzazioni incluse dalle feature
 fn compiled() -> Vec<&'static dyn Customization> {
     vec![
-        #[cfg(feature = "hello-world")]
-        &tools_hello_world::HelloWorld,
+        #[cfg(feature = "vicinae-launcher")]
+        &tools_vicinae_launcher::VicinaeLauncher,
     ]
 }
 

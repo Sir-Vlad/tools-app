@@ -27,7 +27,7 @@ log.workspace = true
 thiserror.workspace = true
 tools-core.workspace = true
 tools-platform.workspace = true
-tools-hello-world = { workspace = true, optional = true }
+tools-vicinae-launcher = { workspace = true, optional = true }
 
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
@@ -42,8 +42,8 @@ futures-util = { version = "0.3", default-features = false }
 [features]
 default = ["kubuntu"]
 # profilo: le personalizzazioni incluse nell'eseguibile
-kubuntu = ["hello-world"]
-hello-world = ["dep:tools-hello-world"]
+kubuntu = ["vicinae-launcher"]
+vicinae-launcher = ["dep:tools-vicinae-launcher"]
 
 [lints]
 workspace = true

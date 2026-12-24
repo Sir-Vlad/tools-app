@@ -1,11 +1,12 @@
 [package]
-name = "tools-hello-world"
-description = "Personalizzazione di prova: una scorciatoia che mostra una notifica"
+name = "tools-vicinae-launcher"
+description = "Ricerca globale con Vicinae su una scorciatoia"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
 tools-core.workspace = true
+tools-platform.workspace = true
 
 [lints]
 workspace = true

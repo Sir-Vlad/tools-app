@@ -3849,8 +3849,8 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tools-core",
- "tools-hello-world",
  "tools-platform",
+ "tools-vicinae-launcher",
 ]
 
 [[package]]
@@ -3862,17 +3862,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "tools-hello-world"
+name = "tools-platform"
 version = "0.1.0"
 dependencies = [
  "tools-core",
 ]
 
 [[package]]
-name = "tools-platform"
+name = "tools-vicinae-launcher"
 version = "0.1.0"
 dependencies = [
  "tools-core",
+ "tools-platform",
 ]
 
 [[package]]

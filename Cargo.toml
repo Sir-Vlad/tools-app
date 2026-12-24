@@ -13,7 +13,7 @@ log = "0.4"
 thiserror = "2"
 tools-core = { path = "crates/core" }
 tools-platform = { path = "crates/platform" }
-tools-hello-world = { path = "crates/customizations/hello-world" }
+tools-vicinae-launcher = { path = "crates/customizations/vicinae-launcher" }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
