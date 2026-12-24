@@ -11,7 +11,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "lint": "eslint .",
-    "lint:fix": "eslint --fix"
+    "lint:fix": "eslint --fix",
+    "test:e2e": "tsc -p e2e && node --test --test-concurrency=1 e2e/*.test.ts"
   },
   "dependencies": {
     "@lucide/vue": "^1.94.0",
