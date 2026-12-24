@@ -37,7 +37,7 @@ const commands: Record<InstallStep, string> = {
   uninstall: 'uninstall_customization',
 };
 
-interface InstallProgress {
+export interface InstallProgress {
   id: string;
   done: number;
   total: number | null;

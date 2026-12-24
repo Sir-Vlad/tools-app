@@ -1,0 +1,3 @@
+#!/bin/sh
+# lint, tipi, formato, clippy e test: se falliscono il commit si ferma
+exec pnpm check

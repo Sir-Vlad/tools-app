@@ -1,6 +1,6 @@
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
-use tools_core::{Customization, Installer};
+use tools_core::{Customization, Installer, Progress};
 
 use crate::customization::{self, AppContext};
 use crate::error::{Error, Result};
@@ -151,6 +151,26 @@ struct InstallProgress {
     total: Option<u64>,
 }
 
+/// Manda al frontend l'avanzamento di `id`: un evento ogni `PROGRESS_INTERVAL`,
+/// più l'ultimo, non uno per blocco letto
+pub(crate) fn progress_emitter(app: AppHandle, id: &'static str) -> impl FnMut(Progress) {
+    let mut last: Option<std::time::Instant> = None;
+    move |p| {
+        let finished = p.total == Some(p.done);
+        if finished || last.is_none_or(|t| t.elapsed() >= PROGRESS_INTERVAL) {
+            last = Some(std::time::Instant::now());
+            let _ = app.emit(
+                INSTALL_PROGRESS_EVENT,
+                InstallProgress {
+                    id,
+                    done: p.done,
+                    total: p.total,
+                },
+            );
+        }
+    }
+}
+
 /// Esegue un'operazione dell'installatore fuori dal thread dei comandi, con la
 /// personalizzazione disattivata, poi la riattiva se è pronta e riallinea le
 /// scorciatoie
@@ -181,22 +201,7 @@ where
 pub(crate) async fn install_customization(app: AppHandle, id: String) -> Result<()> {
     let emitter = app.clone();
     install_step(app, &id, move |c, installer, ctx| {
-        // un evento ogni PROGRESS_INTERVAL, più l'ultimo, non uno per blocco letto
-        let mut last: Option<std::time::Instant> = None;
-        installer.install(ctx, &mut |p| {
-            let finished = p.total == Some(p.done);
-            if finished || last.is_none_or(|t| t.elapsed() >= PROGRESS_INTERVAL) {
-                last = Some(std::time::Instant::now());
-                let _ = emitter.emit(
-                    INSTALL_PROGRESS_EVENT,
-                    InstallProgress {
-                        id: c.id(),
-                        done: p.done,
-                        total: p.total,
-                    },
-                );
-            }
-        })
+        installer.install(ctx, &mut progress_emitter(emitter, c.id()))
     })
     .await
 }

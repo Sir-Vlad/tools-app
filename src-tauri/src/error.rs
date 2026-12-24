@@ -14,6 +14,8 @@ pub enum Error {
     Unsuitable { name: &'static str, reason: String },
     #[error("Un'altra operazione è già in corso")]
     Busy,
+    #[error("Nessun aggiornamento disponibile")]
+    NoUpdate,
     #[error("Combinazione non valida")]
     InvalidShortcut,
     #[error("Combinazione già usata")]
@@ -38,6 +40,8 @@ pub enum Error {
     GlobalShortcut(#[from] tauri_plugin_global_shortcut::Error),
     #[error(transparent)]
     Customization(#[from] tools_core::Error),
+    #[error(transparent)]
+    Update(#[from] tauri_plugin_updater::Error),
     #[error(transparent)]
     Portal(#[from] ashpd::Error),
 }

@@ -1,0 +1,97 @@
+name: CI
+
+# Pull request: controlli e build. Tag vX.Y.Z: in più la release su GitHub.
+on:
+  pull_request:
+    branches: [prerelease, master]
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # master accetta solo pull request da prerelease
+  branch:
+    runs-on: ubuntu-24.04
+    steps:
+      - if: >-
+          github.base_ref == 'master' &&
+          (github.head_ref != 'prerelease' || github.event.pull_request.head.repo.full_name != github.repository)
+        run: |
+          echo "::error::master accetta solo pull request da prerelease"
+          exit 1
+
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Il tag corrisponde alla versione di Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "tools-app").version')
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::tag $GITHUB_REF_NAME, versione $version"; exit 1; }
+      - name: Librerie di sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - if: github.ref_type != 'tag'
+        run: pnpm tauri build
+      # solo le release si firmano: le pull request non hanno la chiave
+      - if: github.ref_type == 'tag'
+        run: pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bundle
+          path: |
+            target/release/bundle/appimage/*.AppImage*
+            target/release/bundle/deb/*.deb*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: bundle
+      - name: latest.json, che l'app legge per aggiornarsi
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          jq -n --arg version "$GITHUB_REF_NAME" \
+            --arg appimage "$url/$(basename appimage/*.AppImage)" --rawfile appimage_sig appimage/*.AppImage.sig \
+            --arg deb "$url/$(basename deb/*.deb)" --rawfile deb_sig deb/*.deb.sig \
+            '{version: $version, platforms: {
+              "linux-x86_64-appimage": {url: $appimage, signature: $appimage_sig},
+              "linux-x86_64-deb": {url: $deb, signature: $deb_sig}
+            }}' > latest.json
+      # un tag come v1.2.0-rc.1 è una pre-release: l'app non la segnala
+      - run: >-
+          gh release create "$GITHUB_REF_NAME" appimage/*.AppImage deb/*.deb latest.json
+          --verify-tag --generate-notes ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

@@ -42,4 +42,5 @@ dell'ADR 0002.
   `rustix`.
 - Serve la rete al momento dell'installazione. Dopo, l'app scarica solo il
   font Roboto da Google Fonts, l'unico sito esterno ammesso dalla CSP
-  (`tauri.conf.json`); senza rete usa il font di riserva.
+  (`tauri.conf.json`), e legge l'ultima versione da GitHub (ADR 0009). Senza
+  rete funziona lo stesso.
