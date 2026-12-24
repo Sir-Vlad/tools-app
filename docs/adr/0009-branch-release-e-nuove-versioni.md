@@ -16,12 +16,16 @@ quando ce n'è una nuova.
   formato, clippy e test Rust. Se qualcosa fallisce il commit si ferma.
   `pnpm install` attiva l'hook.
 - **CI** (`.github/workflows/ci.yml`): ogni pull request esegue `pnpm check` e
-  la build di AppImage e deb. Il job `branch` fallisce se una pull request
-  verso `master` non arriva da `prerelease`.
-- **Release**: un tag `vX.Y.Z` crea la release su GitHub con i pacchetti. Un
-  tag con un suffisso, come `v1.2.0-rc.1`, crea una pre-release.
-- **Versione**: sta solo in `Cargo.toml` (`[workspace.package]`). Se il tag non
-  corrisponde la CI si ferma.
+  la build di AppImage e deb. Il job `branch` (`pr.yml`) fallisce se una pull
+  request verso `master` non arriva da `prerelease`, o se una verso
+  `prerelease` non ha una sola etichetta `release:major`, `release:minor` o
+  `release:patch`.
+- **Tag e release**: li crea la CI al merge. In `prerelease` nasce una
+  pre-release `vX.Y.Z-rc.N`; in `master` la release `vX.Y.Z`, con la versione
+  dell'ultima rc. Tra le pull request dopo l'ultima release vince il livello
+  più alto. Il calcolo sta in `.github/next-version.sh`.
+- **Versione**: è il tag, passato a `tauri build`. Quella in `Cargo.toml` è un
+  segnaposto: la CI non può scrivere nei branch protetti.
 - **Aggiornamento**: `tauri-plugin-updater`. All'avvio l'app legge
   `latest.json` dall'ultima release e, se c'è una versione più recente, mostra
   una notifica e il pulsante "Aggiorna" in Generale. Installa solo se l'utente
@@ -32,10 +36,8 @@ quando ce n'è una nuova.
 
 ## Come si pubblica
 
-1. In un branch di lavoro cambia `version` in `Cargo.toml`, poi
-   `cargo check` per aggiornare `Cargo.lock`; pull request in `prerelease`.
-2. Pull request da `prerelease` a `master`.
-3. `git tag vX.Y.Z` sul commit di `master`, poi `git push origin vX.Y.Z`.
+1. Pull request in `prerelease` con l'etichetta del livello: al merge esce la rc.
+2. Pull request da `prerelease` a `master`: al merge esce la release.
 
 ## Conseguenze
 

@@ -1,40 +1,66 @@
 name: CI
 
-# Pull request: controlli e build. Tag vX.Y.Z: in più la release su GitHub.
+# Pull request: controlli e build. Merge: in più il tag e la release su GitHub.
 on:
   pull_request:
     branches: [prerelease, master]
   push:
-    tags: ['v*']
+    branches: [prerelease, master]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # ogni merge ha il suo tag: non se ne salta nessuno
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # master accetta solo pull request da prerelease
-  branch:
+  # il merge di una pull request crea il tag: una rc in prerelease, la versione
+  # definitiva in master
+  tag:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
+    concurrency: tag
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
-      - if: >-
-          github.base_ref == 'master' &&
-          (github.head_ref != 'prerelease' || github.event.pull_request.head.repo.full_name != github.repository)
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "::error::master accetta solo pull request da prerelease"
-          exit 1
+          # se si rilancia il workflow il tag c'è già
+          tag=$(git tag --points-at "$GITHUB_SHA" | tail -n 1)
+          if [ -z "$tag" ]; then
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+              jq -ce 'map(select(.merge_commit_sha == env.GITHUB_SHA and .base.ref == env.GITHUB_REF_NAME)) | .[0] // empty') ||
+              { echo "::error::nessuna pull request per questo commit"; exit 1; }
+            if [ "$GITHUB_REF_NAME" = master ]; then
+              # solo le rc comprese in questa pull request
+              tags=$(git tag --merged "$(jq -r .head.sha <<<"$pr")"; git tag | grep -v -- - || true)
+              tag=$(.github/next-version.sh master <<<"$tags")
+            else
+              level=$(jq -r '.labels[].name | select(startswith("release:")) | ltrimstr("release:")' <<<"$pr")
+              tag=$(git tag | .github/next-version.sh prerelease "$level")
+            fi
+            git tag "$tag"
+            git push origin "$tag"
+          fi
+          echo "tag=$tag" | tee -a "$GITHUB_OUTPUT"
 
   build:
+    needs: tag
+    # nelle pull request il job tag è saltato, la build no
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tag.result == 'success') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - name: Il tag corrisponde alla versione di Cargo.toml
-        if: github.ref_type == 'tag'
-        run: |
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "tools-app").version')
-          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::tag $GITHUB_REF_NAME, versione $version"; exit 1; }
       - name: Librerie di sistema
         run: |
           sudo apt-get update
@@ -51,13 +77,15 @@ jobs:
           rustup default stable
       - uses: Swatinem/rust-cache@v2
       - run: pnpm install --frozen-lockfile
+      - run: .github/next-version.sh test
       - run: pnpm check
-      - if: github.ref_type != 'tag'
+      - if: github.event_name == 'pull_request'
         run: pnpm tauri build
       # solo le release si firmano: le pull request non hanno la chiave
-      - if: github.ref_type == 'tag'
-        run: pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
+      - if: github.event_name == 'push'
+        run: pnpm tauri build --config "{\"version\":\"${TAG#v}\",\"bundle\":{\"createUpdaterArtifacts\":true}}"
         env:
+          TAG: ${{ needs.tag.outputs.tag }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
       - uses: actions/upload-artifact@v7
@@ -69,19 +97,21 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag'
-    needs: build
+    if: github.event_name == 'push'
+    needs: [tag, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: bundle
       - name: latest.json, che l'app legge per aggiornarsi
         run: |
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
-          jq -n --arg version "$GITHUB_REF_NAME" \
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          jq -n --arg version "$TAG" \
             --arg appimage "$url/$(basename appimage/*.AppImage)" --rawfile appimage_sig appimage/*.AppImage.sig \
             --arg deb "$url/$(basename deb/*.deb)" --rawfile deb_sig deb/*.deb.sig \
             '{version: $version, platforms: {
@@ -90,8 +120,8 @@ jobs:
             }}' > latest.json
       # un tag come v1.2.0-rc.1 è una pre-release: l'app non la segnala
       - run: >-
-          gh release create "$GITHUB_REF_NAME" appimage/*.AppImage deb/*.deb latest.json
-          --verify-tag --generate-notes ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
+          gh release create "$TAG" appimage/*.AppImage deb/*.deb latest.json
+          --verify-tag --generate-notes ${{ contains(needs.tag.outputs.tag, '-') && '--prerelease' || '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

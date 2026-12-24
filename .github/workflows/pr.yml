@@ -1,0 +1,29 @@
+name: Pull request
+
+# A parte da ci.yml: cambiare un'etichetta non deve rifare la build.
+on:
+  pull_request:
+    branches: [prerelease, master]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  # "branch" è un controllo obbligatorio nelle regole di GitHub: non rinominarlo
+  branch:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: master accetta solo pull request da prerelease
+        if: >-
+          github.base_ref == 'master' &&
+          (github.head_ref != 'prerelease' || github.event.pull_request.head.repo.full_name != github.repository)
+        run: |
+          echo "::error::master accetta solo pull request da prerelease"
+          exit 1
+      - name: Una sola etichetta release:major, release:minor o release:patch
+        if: github.base_ref == 'prerelease'
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          jq -e 'map(select(test("^release:(major|minor|patch)$"))) | length == 1' <<<"$LABELS" ||
+            { echo "::error::serve una sola etichetta tra release:major, release:minor e release:patch"; exit 1; }
