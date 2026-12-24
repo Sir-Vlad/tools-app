@@ -7,6 +7,7 @@ mod customization;
 mod error;
 mod shortcut;
 mod tray;
+mod update;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -42,7 +43,10 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            update::available_update,
+            update::install_update,
             install_customization,
             list_customizations,
             list_shortcuts,
@@ -58,6 +62,7 @@ pub fn run() {
                 tray::show(app.handle());
             }
             customization::start_all(app.handle());
+            update::check(app.handle());
             exit_on_signals(app.handle());
             Ok(())
         })

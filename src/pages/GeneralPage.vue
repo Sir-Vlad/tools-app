@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { CircleAlert, Monitor, Power, Puzzle } from '@lucide/vue';
+import { CircleAlert, Download, Monitor, Power, Puzzle } from '@lucide/vue';
 import { computed } from 'vue';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
+import { Progress } from '@/components/ui/progress';
+import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { useAutostart } from '@/store/autostartStore';
 import { useCustomizations } from '@/store/customizationStore';
+import { useUpdate } from '@/store/updateStore';
 
 const autostart = useAutostart();
 const customizations = useCustomizations();
+const update = useUpdate();
 
 const systemLabel = computed(() => {
   const s = customizations.system;
@@ -18,6 +23,39 @@ const systemLabel = computed(() => {
 </script>
 
 <template>
+  <template v-if="update.version">
+    <h2 class="mt-6 mb-2 text-sm font-semibold">
+      Aggiornamento
+    </h2>
+    <ItemGroup class="gap-1">
+      <Item variant="card">
+        <ItemMedia>
+          <Download />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>Tools {{ update.version }} è disponibile</ItemTitle>
+          <ItemDescription>
+            Viene scaricata e verificata, poi Tools si riavvia
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <template v-if="update.busy">
+            <Progress v-if="update.progress !== null && update.progress < 100" :model-value="update.progress" class="w-32" />
+            <Spinner v-else />
+          </template>
+          <Button v-else size="sm" @click="update.install()">
+            Aggiorna
+          </Button>
+        </ItemActions>
+      </Item>
+      <Alert v-if="update.error" variant="destructive">
+        <CircleAlert />
+        <AlertTitle>Errore</AlertTitle>
+        <AlertDescription>{{ update.error }}</AlertDescription>
+      </Alert>
+    </ItemGroup>
+  </template>
+
   <h2 class="mt-6 mb-2 text-sm font-semibold">
     Avvio
   </h2>

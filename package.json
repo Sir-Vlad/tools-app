@@ -1,7 +1,6 @@
 {
   "name": "tools-app",
   "private": true,
-  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +11,8 @@
     "tauri:build": "tauri build",
     "lint": "eslint .",
     "lint:fix": "eslint --fix",
+    "check": "pnpm lint && vue-tsc --noEmit && tsc -p e2e && cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked",
+    "prepare": "git config core.hooksPath .githooks",
     "build:e2e": "tauri build --debug --no-bundle --config '{\"identifier\":\"io.github.sirvlad.tools-app-test\"}'",
     "test:e2e": "tsc -p e2e && node --test --test-concurrency=1 e2e/*.test.ts"
   },
